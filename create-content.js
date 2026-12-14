@@ -503,6 +503,10 @@
     return { found: true, value: value, disabled: Boolean(input && input.disabled) };
   }
 
+  function looksLikeGroupId(value) {
+    return /^\d{10,}$/.test(core.normalizeText(value || ""));
+  }
+
   function adGroupOptionsNamed(name) {
     const nodes = Array.from(document.querySelectorAll(".ovui-option, [role='option'], li, div, span")).filter(
       (node) => visible(node) && textOf(node) === name
@@ -521,7 +525,8 @@
       };
     }
     let current = adGroupFieldValue();
-    for (let i = 0; i < 20 && !current.found; i += 1) {
+    // The copy page first fills the select with the group ID, then replaces it with the name.
+    for (let i = 0; i < 40 && (!current.found || !current.value || looksLikeGroupId(current.value)); i += 1) {
       await sleep(250);
       current = adGroupFieldValue();
     }
