@@ -4,6 +4,8 @@
   const core = globalThis.QianchuanPlanCopyCore;
   const JOB_KEY = "qianchuanPlanCopyJob";
   const LIST_PATH = "/brand_bid/promotion/";
+  const HIDE_BUTTONS_KEY = "qcPlanToolboxHideLaunchButtons";
+  let hideLaunchButtons = false;
 
   if (!core) return;
   if (window.__qcPlanCopyLoaded) return;
@@ -2153,7 +2155,10 @@
 
   function ensureLaunch() {
     if (!isListPage() && !isCreationPage()) return;
-    if (document.getElementById("qc-plan-copy-launch")) return;
+    if (document.getElementById("qc-plan-copy-launch")) {
+      applyLaunchVisibility();
+      return;
+    }
     const button = document.createElement("button");
     button.id = "qc-plan-copy-launch";
     button.type = "button";
@@ -2162,6 +2167,12 @@
       openPanel();
     });
     document.documentElement.appendChild(button);
+    applyLaunchVisibility();
+  }
+
+  function applyLaunchVisibility() {
+    const button = document.getElementById("qc-plan-copy-launch");
+    if (button) button.style.display = hideLaunchButtons ? "none" : "";
   }
 
   async function openPanel() {
@@ -2302,6 +2313,10 @@
       grabGroupsInHelperTab().catch(() => {});
       return;
     }
+    chrome.storage.local.get([HIDE_BUTTONS_KEY], (result) => {
+      hideLaunchButtons = Boolean(result && result[HIDE_BUTTONS_KEY]);
+      applyLaunchVisibility();
+    });
     ensureLaunch();
     resume();
   }
@@ -2338,5 +2353,17 @@
     if (job) renderStatus(job);
     if (job && core.canExecute(job)) resume();
     if (changes[GROUP_KEY] && Array.isArray(changes[GROUP_KEY].newValue)) fillGroupSelect(changes[GROUP_KEY].newValue);
+  });
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes[HIDE_BUTTONS_KEY]) return;
+    hideLaunchButtons = Boolean(changes[HIDE_BUTTONS_KEY].newValue);
+    applyLaunchVisibility();
+  });
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!message || message.type !== "qc-plan-copy-open") return;
+    openPanel();
+    sendResponse({ ok: true });
   });
 })();

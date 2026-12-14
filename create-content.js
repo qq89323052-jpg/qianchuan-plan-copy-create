@@ -6,6 +6,8 @@
   const JOB_KEY = "qianchuanPlanCreateJob";
   const SCAN_KEY = "qianchuanPlanCreateScan";
   const LIST_PATH = "/brand_bid/promotion/";
+  const HIDE_BUTTONS_KEY = "qcPlanToolboxHideLaunchButtons";
+  let hideLaunchButtons = false;
 
   if (!core || !audienceApi) return;
   if (window.__qcPlanCreateLoaded) return;
@@ -1282,13 +1284,22 @@
 
   function ensureLaunch() {
     if (!isListPage() && !isCreationPage() && !isCrowdListPage()) return;
-    if (document.getElementById("qc-plan-create-launch")) return;
+    if (document.getElementById("qc-plan-create-launch")) {
+      applyLaunchVisibility();
+      return;
+    }
     const button = document.createElement("button");
     button.id = "qc-plan-create-launch";
     button.type = "button";
     button.textContent = isListPage() ? "按母计划换人群包新建" : "查看新建进度";
     button.addEventListener("click", () => openPanel());
     document.documentElement.appendChild(button);
+    applyLaunchVisibility();
+  }
+
+  function applyLaunchVisibility() {
+    const button = document.getElementById("qc-plan-create-launch");
+    if (button) button.style.display = hideLaunchButtons ? "none" : "";
   }
 
   async function openPanel() {
@@ -1429,6 +1440,10 @@
       scanAudiencesInHelperTab().catch(() => {});
       return;
     }
+    chrome.storage.local.get([HIDE_BUTTONS_KEY], (result) => {
+      hideLaunchButtons = Boolean(result && result[HIDE_BUTTONS_KEY]);
+      applyLaunchVisibility();
+    });
     ensureLaunch();
     resume();
   }
@@ -1462,5 +1477,17 @@
     const job = changes[JOB_KEY].newValue;
     if (job) renderStatus(job);
     if (job && core.canExecute(job)) resume();
+  });
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes[HIDE_BUTTONS_KEY]) return;
+    hideLaunchButtons = Boolean(changes[HIDE_BUTTONS_KEY].newValue);
+    applyLaunchVisibility();
+  });
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!message || message.type !== "qc-plan-create-open") return;
+    openPanel();
+    sendResponse({ ok: true });
   });
 })();
