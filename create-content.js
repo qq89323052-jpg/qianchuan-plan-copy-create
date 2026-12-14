@@ -586,23 +586,8 @@
       if (audienceApi.openCustomAudienceTab(document)) break;
       await sleep(250);
     }
-    const names = audienceApi.listCustomAudienceNamesAsync
-      ? await audienceApi.listCustomAudienceNamesAsync(document)
-      : audienceApi.listCustomAudienceNames(document);
-    if (!names.length) {
-      return { ok: false, reason: "复制页自定义人群表格里没有读到人群包，已停止，没有提交。" };
-    }
-    const audienceOpts = { motherName: (job.mother && (job.mother.name || "")) || "" };
-    const mode = audienceApi.detectCustomAudienceModeAsync
-      ? await audienceApi.detectCustomAudienceModeAsync(document, audienceOpts)
-      : audienceApi.detectCustomAudienceMode
-        ? audienceApi.detectCustomAudienceMode(document, audienceOpts)
-        : { ok: true };
-    if (mode && mode.ok === false) {
-      return { ok: false, reason: mode.reason || "无法判断自定义人群是定向还是排除，已停止，没有提交。" };
-    }
     const applied = audienceApi.applyExactAudienceAsync
-      ? await audienceApi.applyExactAudienceAsync(document, item.audience, audienceOpts)
+      ? await audienceApi.applyExactAudienceAsync(document, item.audience)
       : audienceApi.applyExactAudience(document, item.audience);
     if (!applied.ok) return applied;
     const named = await setPlanName(item.planName);
