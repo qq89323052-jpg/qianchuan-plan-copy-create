@@ -1,0 +1,110 @@
+#qc-plan-create-launch {
+  position: fixed;
+  right: 180px;
+  bottom: 88px;
+  z-index: 2147483000;
+  border: 0;
+  border-radius: 18px;
+  padding: 8px 14px;
+  background: #6b4f1f;
+  color: #fff;
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+#qc-plan-create-panel {
+  position: fixed;
+  right: 24px;
+  bottom: 132px;
+  z-index: 2147483000;
+  width: 340px;
+  max-height: 70vh;
+  overflow: auto;
+  background: #fff;
+  color: #1f2329;
+  border: 1px solid #d9e2e3;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  padding: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#qc-plan-create-panel h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+#qc-plan-create-panel label {
+  display: block;
+  margin: 8px 0 4px;
+}
+
+#qc-plan-create-panel input[type="text"],
+#qc-plan-create-panel textarea,
+#qc-plan-create-panel select {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #c9d4d6;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: inherit;
+}
+
+#qc-plan-create-panel textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+#qc-plan-create-panel .qc-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+#qc-plan-create-panel button {
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+#qc-plan-create-panel .qc-primary {
+  background: #6b4f1f;
+  color: #fff;
+}
+
+#qc-plan-create-panel .qc-secondary {
+  background: #eef3f3;
+  color: #1f2329;
+}
+
+#qc-plan-create-panel .qc-summary,
+#qc-plan-create-panel .qc-status {
+  white-space: pre-wrap;
+  background: #f6f8f8;
+  border-radius: 6px;
+  padding: 8px;
+  margin-top: 8px;
+}
+
+#qc-plan-create-panel .qc-error {
+  color: #b42318;
+  white-space: pre-wrap;
+  margin-top: 8px;
+}
+
+#qc-plan-create-panel ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  max-height: 120px;
+  overflow: auto;
+}
+
+#qc-plan-create-panel .qc-delivery-cost,
+#qc-plan-create-panel .qc-delivery-volume {
+  margin-top: 4px;
+}

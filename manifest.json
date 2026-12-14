@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "千川计划复制工具（换素材/换人群包）",
+  "version": "1.0.0",
+  "description": "一个插件包含两个功能：勾选计划后复制到所选广告组并统一换素材；勾选一条母计划后按自定义人群包逐条复制新建并开启投放。",
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://qianchuan.jinritemai.com/brand_bid/promotion/*",
+        "https://qianchuan.jinritemai.com/creation/*",
+        "https://qianchuan.jinritemai.com/brand_bid/creation/*",
+        "https://qianchuan.jinritemai.com/data-report/crowd/*"
+      ],
+      "js": [
+        "lib/copy-core.js",
+        "lib/create-core.js",
+        "lib/audience.js",
+        "copy-content.js",
+        "create-content.js"
+      ],
+      "css": [
+        "copy.css",
+        "create.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}
