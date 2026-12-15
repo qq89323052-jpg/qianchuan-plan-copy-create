@@ -1295,6 +1295,8 @@
   async function openPanel() {
     const otherPanel = document.getElementById("qc-plan-copy-panel");
     if (otherPanel) otherPanel.style.display = "none";
+    const videoPanel = document.getElementById("qc-plan-video-panel");
+    if (videoPanel) videoPanel.style.display = "none";
     let box = panel();
     if (box) box.style.display = "";
     if (!box) {

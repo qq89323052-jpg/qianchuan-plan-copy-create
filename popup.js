@@ -28,7 +28,7 @@ function openFunction(messageType, allowCrowd) {
       return;
     }
     if (!isSupportedPage(tab, allowCrowd)) {
-      setStatus(allowCrowd ? "请先打开千川计划列表页、复制页或人群列表页。" : "请先打开千川计划列表页或复制页。");
+      setStatus(allowCrowd ? "请先打开千川计划列表页、复制页或人群列表页。" : "请先打开千川计划列表页、复制页或计划编辑页。");
       return;
     }
     chrome.tabs.sendMessage(tab.id, { type: messageType }, () => {
@@ -48,6 +48,10 @@ document.getElementById("open-copy").addEventListener("click", () => {
 
 document.getElementById("open-create").addEventListener("click", () => {
   openFunction("qc-plan-create-open", true);
+});
+
+document.getElementById("open-video").addEventListener("click", () => {
+  openFunction("qc-plan-video-open", false);
 });
 
 const hideBox = document.getElementById("hide-buttons");

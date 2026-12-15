@@ -41,6 +41,9 @@
   .create-btn {
     background: #6b4f1f;
   }
+  .video-btn {
+    background: #7a3e9d;
+  }
   .hide-row {
     display: flex;
     align-items: center;
@@ -65,12 +68,13 @@
 </head>
 <body>
   <h1>千川计划复制工具</h1>
-  <div class="hint">点击下面按钮直接打开对应功能面板；也可以把页面右下角的两个按钮隐藏掉。</div>
+  <div class="hint">点击下面按钮直接打开对应功能面板；也可以把页面右下角的三个按钮隐藏掉。</div>
   <button id="open-copy" class="copy-btn" type="button">复制并统一换素材</button>
   <button id="open-create" class="create-btn" type="button">按母计划换人群包新建</button>
+  <button id="open-video" class="video-btn" type="button">批量改直播加热视频</button>
   <label class="hide-row">
     <input id="hide-buttons" type="checkbox">
-    <span>隐藏页面右下角两个按钮</span>
+    <span>隐藏页面右下角三个按钮</span>
   </label>
   <div id="status" class="status"></div>
   <div id="version" class="version"></div>

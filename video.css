@@ -1,0 +1,122 @@
+#qc-plan-video-launch {
+  position: fixed;
+  right: 350px;
+  bottom: 88px;
+  z-index: 2147483000;
+  border: 0;
+  border-radius: 18px;
+  padding: 8px 14px;
+  background: #7a3e9d;
+  color: #fff;
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+#qc-plan-video-panel {
+  position: fixed;
+  right: 24px;
+  bottom: 132px;
+  z-index: 2147483000;
+  width: 360px;
+  max-height: 76vh;
+  overflow: auto;
+  box-sizing: border-box;
+  background: #fff;
+  color: #1f2329;
+  border: 1px solid #d9e2e3;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  padding: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#qc-plan-video-panel [hidden] {
+  display: none !important;
+}
+
+#qc-plan-video-panel h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+#qc-plan-video-panel .qc-desc,
+#qc-plan-video-panel .qc-note {
+  color: #4b5563;
+  font-size: 12px;
+}
+
+#qc-plan-video-panel .qc-desc {
+  margin-bottom: 10px;
+}
+
+#qc-plan-video-panel .qc-note {
+  margin-top: 6px;
+}
+
+#qc-plan-video-panel .qc-selected-hint {
+  background: #f3eef8;
+  color: #5b2b78;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+#qc-plan-video-panel label {
+  display: block;
+  margin: 8px 0 4px;
+}
+
+#qc-plan-video-panel textarea {
+  width: 100%;
+  min-height: 96px;
+  box-sizing: border-box;
+  border: 1px solid #c9d4d6;
+  border-radius: 6px;
+  padding: 6px 8px;
+  resize: vertical;
+  font: inherit;
+}
+
+#qc-plan-video-panel .qc-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+#qc-plan-video-panel button {
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+#qc-plan-video-panel .qc-primary {
+  background: #7a3e9d;
+  color: #fff;
+}
+
+#qc-plan-video-panel .qc-secondary {
+  background: #eef3f3;
+  color: #1f2329;
+}
+
+#qc-plan-video-panel .qc-summary,
+#qc-plan-video-panel .qc-video-status {
+  white-space: pre-wrap;
+  background: #f6f8f8;
+  border-radius: 6px;
+  padding: 8px;
+  margin-top: 8px;
+}
+
+#qc-plan-video-panel .qc-error {
+  color: #b42318;
+  white-space: pre-wrap;
+  margin-top: 8px;
+}

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "千川计划复制工具（换素材/换人群包）",
-  "version": "1.1.3",
-  "description": "一个插件包含两个功能：勾选计划后复制到所选广告组并统一换素材；勾选一条母计划后按自定义人群包逐条复制新建并开启投放。",
+  "version": "1.2.0",
+  "description": "一个插件包含三个功能：勾选计划后复制到所选广告组并统一换素材；勾选一条母计划后按自定义人群包逐条复制新建并开启投放；勾选直播加热现有计划按链接批量替换视频。",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -33,12 +33,15 @@
         "lib/copy-core.js",
         "lib/create-core.js",
         "lib/audience.js",
+        "lib/video-core.js",
         "copy-content.js",
-        "create-content.js"
+        "create-content.js",
+        "video-content.js"
       ],
       "css": [
         "copy.css",
-        "create.css"
+        "create.css",
+        "video.css"
       ],
       "run_at": "document_idle",
       "all_frames": false
