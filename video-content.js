@@ -749,8 +749,8 @@
       job = Object.assign({}, job, { ownerTab: tabToken });
     }
 
-    if (job.step === "saved") {
-      if (job.savedIndex !== job.index) {
+    if (job.step === "saved" || job.step === "saving") {
+      if (job.step === "saved" && job.savedIndex !== job.index) {
         await stopById(job.id, "保存标记和当前计划序号对不上，已停止。请到计划列表确认。");
         return;
       }
@@ -766,7 +766,7 @@
     if (job.step !== "list") {
       await stopById(
         job.id,
-        "已经回到计划列表，但这一条计划的编辑/保存结果还没确认。请先到计划列表确认这一条，再点继续或重新开启。"
+        "已经回到计划列表，但这一条还没完成保存（编辑流程未结束）。请确认这一条，再点继续或重新开启。"
       );
       return;
     }
@@ -1173,14 +1173,14 @@
     if (!job || job.status !== "stopped") return;
     setError("");
     if (isListPage()) {
-      const savedHere = job.savedIndex === job.index;
+      const saveReturned = job.step === "saved" || job.step === "saving" || job.savedIndex === job.index;
       const next = core.resumeJob(job);
       await storageSet(
         Object.assign({}, next, {
           ownerTab: tabToken,
-          step: savedHere ? "saved" : "list",
-          savedIndex: savedHere ? job.savedIndex : null,
-          savedPlanId: savedHere ? job.savedPlanId : "",
+          step: saveReturned ? (job.step === "saved" ? "saved" : "saving") : "list",
+          savedIndex: saveReturned ? job.savedIndex : null,
+          savedPlanId: saveReturned ? job.savedPlanId : "",
           detail: "",
         })
       );
