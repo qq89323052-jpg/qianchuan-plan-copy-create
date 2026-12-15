@@ -17,8 +17,9 @@
   let hideLaunchButtons = false;
   let pendingDraft = null;
   let lastJob = null;
+  let tabOwnerReady = false;
 
-  const tabToken = (function () {
+  let tabToken = (function () {
     try {
       let token = sessionStorage.getItem(TAB_TOKEN_KEY);
       if (!token) {
@@ -30,6 +31,38 @@
       return Math.random().toString(36).slice(2) + "-" + Date.now();
     }
   })();
+
+  async function loadTabOwner() {
+    let settled = false;
+    const finish = (owner) => {
+      if (settled) return;
+      settled = true;
+      if (owner) tabToken = owner;
+      tabOwnerReady = true;
+      tick().catch(() => {});
+    };
+    const timer = setTimeout(() => finish(""), 2500);
+    for (let attempt = 0; attempt < 3 && !settled; attempt += 1) {
+      try {
+        const response = await chrome.runtime.sendMessage({ type: "qc-plan-video-tab-id" });
+        if (response && response.tabId != null) finish("tab-" + response.tabId);
+      } catch (error) {}
+      if (!settled) await sleep(300);
+    }
+    finish("");
+    clearTimeout(timer);
+  }
+
+  function closeTabForHandoff(owner) {
+    const match = /^tab-(\d+)$/.exec(String(owner || ""));
+    if (!match) return;
+    try {
+      chrome.runtime.sendMessage(
+        { type: "qc-plan-video-close-tab", tabId: Number(match[1]) },
+        () => void chrome.runtime.lastError
+      );
+    } catch (error) {}
+  }
 
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -114,6 +147,34 @@
     } catch (error) {
       return "";
     }
+  }
+
+  function currentEditPlanName() {
+    const labels = Array.from(document.querySelectorAll("label, div, span")).filter(
+      (node) => visible(node) && /^计划名称/.test(textOf(node))
+    );
+    for (const label of labels) {
+      let scope = label.parentElement;
+      for (let i = 0; i < 6 && scope; i += 1) {
+        const input = Array.from(scope.querySelectorAll("input, textarea")).find(
+          (item) =>
+            visible(item) &&
+            item.type !== "checkbox" &&
+            item.type !== "radio" &&
+            item.type !== "hidden"
+        );
+        if (input) return normalizeText(input.value);
+        scope = scope.parentElement;
+      }
+    }
+    return "";
+  }
+
+  function pageMatchesPlan(plan) {
+    if (!plan) return false;
+    if (String(plan.id) === String(currentEditPlanId())) return true;
+    const pageName = currentEditPlanName();
+    return Boolean(pageName && normalizeText(plan.name) && pageName === normalizeText(plan.name));
   }
 
   function currentAavid() {
@@ -866,59 +927,15 @@
     const opened = Object.assign({}, job, {
       step: "editing",
       detail: "正在打开编辑页",
+      ownerTab: "edit-pending",
+      handoffFrom: tabToken,
       updatedAt: Date.now(),
     });
     await storageSet(opened);
     lastJob = opened;
+    renderLaunch(opened);
+    if (panel()) renderPanel(opened);
     clickElement(edit);
-    let navigated = false;
-    for (let i = 0; i < 24; i += 1) {
-      await sleep(250);
-      if (isEditPage()) {
-        navigated = true;
-        break;
-      }
-      const blocking = editBlockingMessage();
-      if (blocking) {
-        await stopById(job.id, blocking);
-        return;
-      }
-      latest = await storageGet();
-      if (!latest || latest.id !== job.id || latest.status !== "running") return;
-    }
-    if (!navigated) {
-      const modalText = visibleModalText();
-      if (modalText) {
-        await stopById(job.id, "点了「编辑」后出现提示：" + modalText);
-        return;
-      }
-      const retryPlan = await findPlan(plan);
-      const retryEdit = retryPlan ? editActionForPlan(retryPlan) : null;
-      if (retryEdit) {
-        clickElement(retryEdit);
-        for (let i = 0; i < 40; i += 1) {
-          await sleep(250);
-          if (isEditPage()) {
-            navigated = true;
-            break;
-          }
-          const blocking = editBlockingMessage();
-          if (blocking) {
-            await stopById(job.id, blocking);
-            return;
-          }
-          latest = await storageGet();
-          if (!latest || latest.id !== job.id || latest.status !== "running") return;
-        }
-      }
-    }
-    if (!navigated) {
-      const message = visibleModalText();
-      await stopById(
-        job.id,
-        "点了「编辑」后没有打开计划编辑页，已停止。" + (message ? " 页面提示：" + message : "")
-      );
-    }
   }
 
   async function handleEdit(job) {
@@ -931,7 +948,8 @@
     }
     if (job.step === "saved") return;
     if (job.step === "saving") {
-      if (successToastVisible()) {
+      const savingPlan = job.plans[job.index];
+      if (successToastVisible() && pageMatchesPlan(savingPlan)) {
         const latest = await storageGet();
         if (!latest || latest.id !== job.id) return;
         const saved = Object.assign({}, latest, {
@@ -955,16 +973,36 @@
       await stopById(job.id, "任务状态和当前编辑页不一致，已停止。");
       return;
     }
+    const blocking = editBlockingMessage();
+    if (blocking) {
+      await stopById(job.id, blocking);
+      return;
+    }
     const plan = job.plans[job.index];
     if (!plan) {
       await stopById(job.id, "任务里找不到当前计划。");
       return;
     }
-    if (String(plan.id) !== String(currentEditPlanId())) {
-      await stopById(job.id, "当前编辑页不是当前要改的计划（页面计划ID和任务不一致），已停止。");
+    if (!pageMatchesPlan(plan)) {
+      const prompt = visibleModalText();
+      await stopById(
+        job.id,
+        "当前编辑页不是当前要改的计划（页面计划ID和任务不一致），已停止。" + (prompt ? " 页面提示：" + prompt : "")
+      );
       return;
     }
     await editLiveHeating(job, plan);
+  }
+
+  async function withJobLock(task) {
+    if (navigator.locks && navigator.locks.request) {
+      await navigator.locks.request("qc-plan-video-job", { ifAvailable: true }, async (lock) => {
+        if (!lock) return;
+        await task();
+      });
+      return;
+    }
+    await task();
   }
 
   async function tick() {
@@ -975,10 +1013,37 @@
       lastJob = job;
       renderLaunch(job);
       if (panel()) renderPanel(job);
+      if (!tabOwnerReady) return;
       if (!job || job.status !== "running") return;
-      if (job.ownerTab && job.ownerTab !== tabToken) return;
-      if (isListPage()) await handleList(job);
-      else if (isEditPage()) await handleEdit(job);
+      await withJobLock(async () => {
+        let latest = await storageGet();
+        if (!latest || latest.status !== "running") return;
+        const currentPlan = Array.isArray(latest.plans) ? latest.plans[latest.index] : null;
+        const owner = String(latest.ownerTab || "");
+        const pending = owner === "edit-pending" || (owner && !/^tab-/.test(owner) && latest.step === "editing");
+        if (pending) {
+          if (!(isEditPage() && pageMatchesPlan(currentPlan))) {
+            if (latest.pauseRequested || latest.stopRequested) await applyPauseOrStop(latest);
+            return;
+          }
+          const handoffFrom = latest.handoffFrom || "";
+          latest = Object.assign({}, latest, { ownerTab: tabToken, handoffFrom: "", updatedAt: Date.now() });
+          await storageSet(latest);
+          if (handoffFrom && handoffFrom !== tabToken && handoffFrom !== latest.rootTab) {
+            closeTabForHandoff(handoffFrom);
+          }
+        } else if (owner && owner !== tabToken && /^tab-/.test(owner)) {
+          return;
+        } else if (owner !== tabToken) {
+          latest = Object.assign({}, latest, { ownerTab: tabToken, updatedAt: Date.now() });
+          await storageSet(latest);
+        }
+        lastJob = latest;
+        renderLaunch(latest);
+        if (panel()) renderPanel(latest);
+        if (isListPage()) await handleList(latest);
+        else if (isEditPage()) await handleEdit(latest);
+      });
     } catch (error) {
       const job = await storageGet();
       if (job && job.status === "running" && (!job.ownerTab || job.ownerTab === tabToken)) {
@@ -1165,7 +1230,9 @@
     setHidden(status, false);
     setHidden(continueRow, false);
     let text = core.progressText(job);
-    if (job.ownerTab && job.ownerTab !== tabToken && job.status === "running") {
+    if (job.status === "running" && job.ownerTab === "edit-pending") {
+      text += "\n（正在新标签页打开编辑页，请跟随新标签页操作。）";
+    } else if (job.ownerTab && job.ownerTab !== tabToken && job.status === "running") {
       text += "\n（任务正在另一个标签页处理。要在这个标签页继续，请先在另一个标签页停止任务。）";
     }
     const running = job.status === "running";
@@ -1289,6 +1356,7 @@
     }
     const job = Object.assign({}, created.job, {
       ownerTab: tabToken,
+      rootTab: tabToken,
       aavid: currentAavid(),
     });
     await storageSet(job);
@@ -1333,6 +1401,8 @@
       await storageSet(
         Object.assign({}, next, {
           ownerTab: tabToken,
+          rootTab: tabToken,
+          handoffFrom: "",
           step: saveReturned ? (job.step === "saved" ? "saved" : "saving") : "list",
           savedIndex: saveReturned ? job.savedIndex : null,
           savedPlanId: saveReturned ? job.savedPlanId : "",
@@ -1345,10 +1415,31 @@
       return;
     }
     if (isEditPage()) {
+      const plan = job.plans[job.index] || {};
+      const savedHere = job.step === "saved" || (job.step === "saving" && successToastVisible());
       const next = core.resumeJob(job);
+      if (savedHere && pageMatchesPlan(plan)) {
+        await storageSet(
+          Object.assign({}, next, {
+            ownerTab: tabToken,
+            rootTab: tabToken,
+            handoffFrom: "",
+            step: "saved",
+            savedIndex: job.index,
+            savedPlanId: plan.id || "",
+            pauseRequested: false,
+            stopRequested: false,
+            detail: "已保存，等待返回计划列表",
+          })
+        );
+        tick().catch(() => {});
+        return;
+      }
       await storageSet(
         Object.assign({}, next, {
           ownerTab: tabToken,
+          rootTab: tabToken,
+          handoffFrom: "",
           step: "editing",
           savedIndex: null,
           savedPlanId: "",
@@ -1364,6 +1455,8 @@
     await storageSet(
       Object.assign({}, next, {
         ownerTab: tabToken,
+        rootTab: tabToken,
+        handoffFrom: "",
         step: "list",
         savedIndex: null,
         savedPlanId: "",
@@ -1428,6 +1521,7 @@
     ensureLaunch();
     applyHideFlag();
     tick().catch(() => {});
+    loadTabOwner().catch(() => {});
     setInterval(() => {
       tick().catch(() => {});
     }, 1000);
