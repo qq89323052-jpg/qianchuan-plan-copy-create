@@ -409,6 +409,50 @@
     return "";
   }
 
+  function visibleModalText() {
+    const modals = Array.from(document.querySelectorAll(".ovui-modal, [role='dialog']")).filter(visible);
+    for (const modal of modals) {
+      const text = textOf(modal);
+      if (text) return text.slice(0, 200);
+    }
+    return "";
+  }
+
+  async function applyPauseOrStop(job) {
+    if (!job || job.status !== "running") return false;
+    if (job.stopRequested) {
+      await clearJob();
+      lastJob = null;
+      renderLaunch(null);
+      const box = panel();
+      if (box) {
+        const summary = box.querySelector(".qc-summary");
+        const confirmRow = box.querySelector(".qc-confirm-row");
+        if (summary) setHidden(summary, true);
+        if (confirmRow) setHidden(confirmRow, true);
+        setError("");
+        renderPanel(null);
+      }
+      return true;
+    }
+    if (job.pauseRequested) {
+      const paused = Object.assign({}, core.stopJob(job, "已暂停，点继续恢复。"), {
+        pauseRequested: false,
+        stopRequested: false,
+        step: "list",
+        savedIndex: null,
+        savedPlanId: "",
+        updatedAt: Date.now(),
+      });
+      await storageSet(paused);
+      lastJob = paused;
+      renderLaunch(paused);
+      if (panel()) renderPanel(paused);
+      return true;
+    }
+    return false;
+  }
+
   /* ---------- edit page ---------- */
 
   function findButton(text, opts) {
@@ -760,7 +804,13 @@
       renderLaunch(next);
       if (panel()) renderPanel(next);
       if (next.status === "done") return;
+      if (await applyPauseOrStop(next)) return;
       job = next;
+    }
+
+    if (job.step === "list" && (job.pauseRequested || job.stopRequested)) {
+      await applyPauseOrStop(job);
+      return;
     }
 
     if (job.step !== "list") {
@@ -776,8 +826,34 @@
       await stopById(job.id, "任务里找不到当前计划。");
       return;
     }
+    await setDetail(job.id, "等待计划列表稳定");
+    await sleep(1000);
+    let latest = await storageGet();
+    if (!latest || latest.id !== job.id) return;
+    if (latest.pauseRequested || latest.stopRequested) {
+      await applyPauseOrStop(latest);
+      return;
+    }
     await setDetail(job.id, "正在查找计划并打开编辑页");
-    const found = await findPlan(plan);
+    let found = await findPlan(plan);
+    if (!found) {
+      await stopById(job.id, "计划列表里找不到当前计划（" + (plan.name || plan.id) + "，ID:" + plan.id + "）。");
+      return;
+    }
+    latest = await storageGet();
+    if (!latest || latest.id !== job.id) return;
+    if (latest.pauseRequested || latest.stopRequested) {
+      await applyPauseOrStop(latest);
+      return;
+    }
+    await sleep(700);
+    latest = await storageGet();
+    if (!latest || latest.id !== job.id) return;
+    if (latest.pauseRequested || latest.stopRequested) {
+      await applyPauseOrStop(latest);
+      return;
+    }
+    found = await findPlan(plan);
     if (!found) {
       await stopById(job.id, "计划列表里找不到当前计划（" + (plan.name || plan.id) + "，ID:" + plan.id + "）。");
       return;
@@ -795,20 +871,53 @@
     await storageSet(opened);
     lastJob = opened;
     clickElement(edit);
-    for (let i = 0; i < 60; i += 1) {
+    let navigated = false;
+    for (let i = 0; i < 24; i += 1) {
       await sleep(250);
-      if (isEditPage()) return;
+      if (isEditPage()) {
+        navigated = true;
+        break;
+      }
       const blocking = editBlockingMessage();
       if (blocking) {
         await stopById(job.id, blocking);
         return;
       }
-      const latest = await storageGet();
+      latest = await storageGet();
       if (!latest || latest.id !== job.id || latest.status !== "running") return;
     }
-    const latest = await storageGet();
-    if (latest && latest.id === job.id && latest.status === "running") {
-      await stopById(job.id, "点了「编辑」后没有打开计划编辑页，已停止。");
+    if (!navigated) {
+      const modalText = visibleModalText();
+      if (modalText) {
+        await stopById(job.id, "点了「编辑」后出现提示：" + modalText);
+        return;
+      }
+      const retryPlan = await findPlan(plan);
+      const retryEdit = retryPlan ? editActionForPlan(retryPlan) : null;
+      if (retryEdit) {
+        clickElement(retryEdit);
+        for (let i = 0; i < 40; i += 1) {
+          await sleep(250);
+          if (isEditPage()) {
+            navigated = true;
+            break;
+          }
+          const blocking = editBlockingMessage();
+          if (blocking) {
+            await stopById(job.id, blocking);
+            return;
+          }
+          latest = await storageGet();
+          if (!latest || latest.id !== job.id || latest.status !== "running") return;
+        }
+      }
+    }
+    if (!navigated) {
+      const message = visibleModalText();
+      await stopById(
+        job.id,
+        "点了「编辑」后没有打开计划编辑页，已停止。" + (message ? " 页面提示：" + message : "")
+      );
     }
   }
 
@@ -903,20 +1012,31 @@
     return button;
   }
 
+  function jobLabel(job) {
+    const progress = job.completed + "/" + job.plans.length;
+    if (job.status === "done") return "改视频完成 · " + progress;
+    if (job.status === "stopped") {
+      return /已暂停/.test(job.reason || "") ? "改视频已暂停 · " + progress : "改视频已停 · " + progress;
+    }
+    if (job.pauseRequested) return "改视频暂停中 · " + progress;
+    if (job.stopRequested) return "改视频停止中 · " + progress;
+    return "改视频进度 · " + progress;
+  }
+
   function renderLaunch(job) {
     const button = ensureLaunch();
     if (hideLaunchButtons) {
       button.style.display = "none";
       return;
     }
-    if (isListPage()) {
+    if (job && (isListPage() || isEditPage())) {
       button.style.display = "";
-      button.textContent = job ? "改视频进度 · " + job.completed + "/" + job.plans.length : "批量改直播加热视频";
+      button.textContent = jobLabel(job);
       return;
     }
-    if (isEditPage() && job) {
+    if (isListPage()) {
       button.style.display = "";
-      button.textContent = "查看改视频进度";
+      button.textContent = "批量改直播加热视频";
       return;
     }
     button.style.display = "none";
@@ -965,6 +1085,8 @@
       "</div>" +
       "<div class='qc-video-status' hidden></div>" +
       "<div class='qc-actions qc-continue-row' hidden>" +
+      "<button type='button' class='qc-primary qc-pause'>暂停</button>" +
+      "<button type='button' class='qc-danger qc-stop'>停止</button>" +
       "<button type='button' class='qc-primary qc-continue'>继续</button>" +
       "<button type='button' class='qc-secondary qc-restart'>重新开启</button>" +
       "<button type='button' class='qc-secondary qc-close-status'>关闭</button>" +
@@ -987,6 +1109,12 @@
     });
     box.querySelector(".qc-continue").addEventListener("click", () => {
       continueStopped().catch(reportUiError);
+    });
+    box.querySelector(".qc-pause").addEventListener("click", () => {
+      requestPause().catch(reportUiError);
+    });
+    box.querySelector(".qc-stop").addEventListener("click", () => {
+      requestStop().catch(reportUiError);
     });
     box.querySelector(".qc-restart").addEventListener("click", () => {
       restartJob().catch(reportUiError);
@@ -1040,9 +1168,14 @@
     if (job.ownerTab && job.ownerTab !== tabToken && job.status === "running") {
       text += "\n（任务正在另一个标签页处理。要在这个标签页继续，请先在另一个标签页停止任务。）";
     }
+    const running = job.status === "running";
+    const pending = running && (job.pauseRequested || job.stopRequested);
+    if (running && job.pauseRequested) text += "\n（已请求暂停，当前这条保存完成后生效）";
+    if (running && job.stopRequested) text += "\n（已请求停止，当前这条保存完成后生效）";
     status.textContent = text;
-    const cont = box.querySelector(".qc-continue");
-    setHidden(cont, job.status !== "stopped");
+    setHidden(box.querySelector(".qc-pause"), !running || pending);
+    setHidden(box.querySelector(".qc-stop"), !running || pending);
+    setHidden(box.querySelector(".qc-continue"), job.status !== "stopped");
   }
 
   async function preview() {
@@ -1167,6 +1300,28 @@
     tick().catch(() => {});
   }
 
+  async function requestPause() {
+    const job = await storageGet();
+    if (!job || job.status !== "running" || job.pauseRequested || job.stopRequested) return;
+    const next = Object.assign({}, job, { pauseRequested: true, updatedAt: Date.now() });
+    await storageSet(next);
+    lastJob = next;
+    renderLaunch(next);
+    if (panel()) renderPanel(next);
+    tick().catch(() => {});
+  }
+
+  async function requestStop() {
+    const job = await storageGet();
+    if (!job || job.status !== "running" || job.pauseRequested || job.stopRequested) return;
+    const next = Object.assign({}, job, { stopRequested: true, updatedAt: Date.now() });
+    await storageSet(next);
+    lastJob = next;
+    renderLaunch(next);
+    if (panel()) renderPanel(next);
+    tick().catch(() => {});
+  }
+
   async function continueStopped() {
     const box = panel();
     const job = await storageGet();
@@ -1181,6 +1336,8 @@
           step: saveReturned ? (job.step === "saved" ? "saved" : "saving") : "list",
           savedIndex: saveReturned ? job.savedIndex : null,
           savedPlanId: saveReturned ? job.savedPlanId : "",
+          pauseRequested: false,
+          stopRequested: false,
           detail: "",
         })
       );
@@ -1195,6 +1352,8 @@
           step: "editing",
           savedIndex: null,
           savedPlanId: "",
+          pauseRequested: false,
+          stopRequested: false,
           detail: "",
         })
       );
@@ -1202,7 +1361,16 @@
       return;
     }
     const next = core.resumeJob(job);
-    await storageSet(Object.assign({}, next, { ownerTab: tabToken, step: "list", savedIndex: null, savedPlanId: "" }));
+    await storageSet(
+      Object.assign({}, next, {
+        ownerTab: tabToken,
+        step: "list",
+        savedIndex: null,
+        savedPlanId: "",
+        pauseRequested: false,
+        stopRequested: false,
+      })
+    );
     location.href = promotionListUrl(job.aavid || currentAavid());
   }
 

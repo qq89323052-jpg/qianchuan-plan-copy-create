@@ -88,6 +88,10 @@
   margin-top: 10px;
 }
 
+#qc-plan-video-panel .qc-continue-row {
+  flex-wrap: wrap;
+}
+
 #qc-plan-video-panel button {
   border: 0;
   border-radius: 6px;
@@ -104,6 +108,11 @@
 #qc-plan-video-panel .qc-secondary {
   background: #eef3f3;
   color: #1f2329;
+}
+
+#qc-plan-video-panel .qc-danger {
+  background: #b42318;
+  color: #fff;
 }
 
 #qc-plan-video-panel .qc-summary,

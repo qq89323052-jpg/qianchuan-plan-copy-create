@@ -2035,6 +2035,7 @@
   async function resume() {
     if (busy) return;
     const job = await storageGet();
+    applyLaunchProgress(job);
     if (!job || !core.canExecute(job)) {
       if (job) renderStatus(job);
       return;
@@ -2173,6 +2174,22 @@
   function applyLaunchVisibility() {
     const button = document.getElementById("qc-plan-copy-launch");
     if (button) button.style.display = hideLaunchButtons ? "none" : "";
+  }
+
+  function applyLaunchProgress(job) {
+    const button = document.getElementById("qc-plan-copy-launch");
+    if (!button) return;
+    if (!job) {
+      button.textContent = isListPage() ? "复制并统一换素材" : "查看复制进度";
+      return;
+    }
+    const total = Array.isArray(job.plans) ? job.plans.length : 0;
+    const progress = Number(job.completed || 0) + "/" + total;
+    if (job.status === "done") button.textContent = "复制完成 · " + progress;
+    else if (job.status === "stopped") button.textContent = "复制已停 · " + progress;
+    else if (job.status === "running") button.textContent = "复制进度 · " + progress;
+    else if (job.status === "awaiting_confirm") button.textContent = "复制待确认 · " + progress;
+    else button.textContent = isListPage() ? "复制并统一换素材" : "查看复制进度";
   }
 
   async function openPanel() {
@@ -2352,6 +2369,7 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes[JOB_KEY]) return;
     const job = changes[JOB_KEY].newValue;
+    applyLaunchProgress(job);
     if (job) renderStatus(job);
     if (job && core.canExecute(job)) resume();
     if (changes[GROUP_KEY] && Array.isArray(changes[GROUP_KEY].newValue)) fillGroupSelect(changes[GROUP_KEY].newValue);

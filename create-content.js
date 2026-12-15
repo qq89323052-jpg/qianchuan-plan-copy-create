@@ -1014,6 +1014,7 @@
   async function resume() {
     if (busy) return;
     const job = await storageGet();
+    applyLaunchProgress(job);
     if (!job || !core.canExecute(job)) {
       if (job) renderStatus(job);
       return;
@@ -1292,6 +1293,22 @@
     if (button) button.style.display = hideLaunchButtons ? "none" : "";
   }
 
+  function applyLaunchProgress(job) {
+    const button = document.getElementById("qc-plan-create-launch");
+    if (!button) return;
+    if (!job) {
+      button.textContent = isListPage() ? "按母计划换人群包新建" : "查看新建进度";
+      return;
+    }
+    const total = Array.isArray(job.items) ? job.items.length : 0;
+    const progress = Number(job.completed || 0) + "/" + total;
+    if (job.status === "done") button.textContent = "新建完成 · " + progress;
+    else if (job.status === "stopped") button.textContent = "新建已停 · " + progress;
+    else if (job.status === "running") button.textContent = "新建进度 · " + progress;
+    else if (job.status === "awaiting_confirm") button.textContent = "新建待确认 · " + progress;
+    else button.textContent = isListPage() ? "按母计划换人群包新建" : "查看新建进度";
+  }
+
   async function openPanel() {
     const otherPanel = document.getElementById("qc-plan-copy-panel");
     if (otherPanel) otherPanel.style.display = "none";
@@ -1467,6 +1484,7 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes[JOB_KEY]) return;
     const job = changes[JOB_KEY].newValue;
+    applyLaunchProgress(job);
     if (job) renderStatus(job);
     if (job && core.canExecute(job)) resume();
   });
