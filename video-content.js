@@ -3,6 +3,7 @@
 
   const core = globalThis.QianchuanPlanVideoCore;
   const autoRetry = globalThis.QcAutoRetry;
+  const timing = globalThis.QcTiming;
   if (!core) return;
   if (window.__qcPlanVideoLoaded) return;
   window.__qcPlanVideoLoaded = true;
@@ -200,7 +201,8 @@
 
   function storageSet(job) {
     return new Promise((resolve) => {
-      const next = job && autoRetry ? autoRetry.stampProgress(job) : job;
+      const stamped = job && autoRetry ? autoRetry.stampProgress(job) : job;
+      const next = stamped && timing ? timing.track(stamped, "video") : stamped;
       chrome.storage.local.set({ [JOB_KEY]: next }, () => resolve());
     });
   }
@@ -1224,6 +1226,7 @@
       "<button type='button' class='qc-danger qc-stop'>停止</button>" +
       "<button type='button' class='qc-primary qc-continue'>继续</button>" +
       "<button type='button' class='qc-secondary qc-restart'>重新开启</button>" +
+      "<button type='button' class='qc-secondary qc-timing'>耗时统计</button>" +
       "<button type='button' class='qc-secondary qc-close-status'>关闭</button>" +
       "</div>";
     document.documentElement.appendChild(box);
@@ -1256,6 +1259,9 @@
     });
     box.querySelector(".qc-close-status").addEventListener("click", () => {
       box.style.display = "none";
+    });
+    box.querySelector(".qc-timing").addEventListener("click", () => {
+      copyTimingReport("video", box.querySelector(".qc-timing")).catch(reportUiError);
     });
     box.querySelector(".qc-video-links").addEventListener("input", () => {
       pendingDraft = null;
@@ -1540,6 +1546,29 @@
       })
     );
     location.href = promotionListUrl(job.aavid || currentAavid());
+  }
+
+  async function copyTimingReport(feature, button) {
+    const job = await storageGet();
+    if (!job) {
+      if (button) button.textContent = "暂无数据";
+      setTimeout(() => {
+        if (button) button.textContent = "耗时统计";
+      }, 1200);
+      return;
+    }
+    const report = timing ? timing.report(job, feature) : "没有耗时数据。";
+    const copied = timing && timing.copyText ? await timing.copyText(report) : false;
+    if (!copied) {
+      window.prompt("耗时统计（Ctrl+C 复制）", report);
+      return;
+    }
+    if (button) {
+      button.textContent = "已复制";
+      setTimeout(() => {
+        button.textContent = "耗时统计";
+      }, 1600);
+    }
   }
 
   async function restartJob() {

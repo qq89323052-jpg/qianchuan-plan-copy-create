@@ -3,6 +3,7 @@
 
   const core = globalThis.QianchuanPlanCreateCore;
   const autoRetry = globalThis.QcAutoRetry;
+  const timing = globalThis.QcTiming;
   const audienceApi = globalThis.QianchuanPlanCreateAudience;
   const JOB_KEY = "qianchuanPlanCreateJob";
   const SCAN_KEY = "qianchuanPlanCreateScan";
@@ -69,7 +70,8 @@
   }
 
   function storageSet(job) {
-    const next = job && autoRetry ? autoRetry.stampProgress(job) : job;
+    const stamped = job && autoRetry ? autoRetry.stampProgress(job) : job;
+    const next = stamped && timing ? timing.track(stamped, "create") : stamped;
     return storageSetKey(JOB_KEY, next);
   }
 
@@ -1085,13 +1087,36 @@
     return document.getElementById("qc-plan-create-panel");
   }
 
+  async function copyTimingReport(feature, button) {
+    const job = await storageGet();
+    if (!job) {
+      if (button) button.textContent = "暂无数据";
+      setTimeout(() => {
+        if (button) button.textContent = "耗时统计";
+      }, 1200);
+      return;
+    }
+    const report = timing ? timing.report(job, feature) : "没有耗时数据。";
+    const copied = timing && timing.copyText ? await timing.copyText(report) : false;
+    if (!copied) {
+      window.prompt("耗时统计（Ctrl+C 复制）", report);
+      return;
+    }
+    if (button) {
+      button.textContent = "已复制";
+      setTimeout(() => {
+        button.textContent = "耗时统计";
+      }, 1600);
+    }
+  }
+
   function renderStatus(job) {
     const box = panel();
     if (!box || !job) return;
     const status = box.querySelector(".qc-status");
     if (status) status.textContent = core.progressText(job);
     const cont = box.querySelector(".qc-continue-row");
-    if (cont) cont.hidden = !(job && (job.status === "stopped" || job.status === "running"));
+    if (cont) cont.hidden = !(job && (job.status === "stopped" || job.status === "running" || job.status === "done"));
     if (cont) {
       const contBtn = cont.querySelector(".qc-continue");
       if (contBtn) contBtn.hidden = !(job && job.status === "stopped");
@@ -1393,6 +1418,7 @@
         "<div class='qc-actions qc-continue-row' hidden>" +
         "<button type='button' class='qc-primary qc-continue'>继续</button>" +
         "<button type='button' class='qc-secondary qc-restart'>重新开启</button>" +
+        "<button type='button' class='qc-secondary qc-timing'>耗时统计</button>" +
         "</div>";
       document.documentElement.appendChild(box);
       box.querySelector(".qc-close").addEventListener("click", async () => {
@@ -1419,6 +1445,9 @@
       box.querySelector(".qc-confirm").addEventListener("click", () => startConfirmed());
       box.querySelector(".qc-continue").addEventListener("click", () => continueStopped());
       box.querySelector(".qc-restart").addEventListener("click", () => restartFailedJob());
+      box.querySelector(".qc-timing").addEventListener("click", () => {
+        copyTimingReport("create", box.querySelector(".qc-timing")).catch(() => {});
+      });
     }
     const job = await storageGet();
     if (job) renderStatus(job);
@@ -1487,7 +1516,7 @@
       setError(confirmed.reason);
       return;
     }
-    const job = Object.assign({}, confirmed.job, { ownerTab: tabToken });
+    const job = Object.assign({}, confirmed.job, { ownerTab: tabToken, timing: null });
     await storageSet(job);
     const box = panel();
     if (box) {
