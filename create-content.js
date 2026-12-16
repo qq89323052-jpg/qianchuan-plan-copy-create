@@ -2,6 +2,7 @@
   "use strict";
 
   const core = globalThis.QianchuanPlanCreateCore;
+  const autoRetry = globalThis.QcAutoRetry;
   const audienceApi = globalThis.QianchuanPlanCreateAudience;
   const JOB_KEY = "qianchuanPlanCreateJob";
   const SCAN_KEY = "qianchuanPlanCreateScan";
@@ -68,7 +69,8 @@
   }
 
   function storageSet(job) {
-    return storageSetKey(JOB_KEY, job);
+    const next = job && autoRetry ? autoRetry.stampProgress(job) : job;
+    return storageSetKey(JOB_KEY, next);
   }
 
   function findByExactText(label, root) {
@@ -256,6 +258,20 @@
     return visiblePlans().some((plan) => plan.id === String(planId));
   }
 
+  async function searchMotherPlan(motherId, motherName) {
+    if (await revealPlan(motherId)) return true;
+    if (!planSearchInput()) return false;
+    for (const term of [motherId, motherName]) {
+      if (!term) continue;
+      await searchPlanByName(term);
+      for (let i = 0; i < 6; i += 1) {
+        if (await revealPlan(motherId)) return true;
+        await sleep(400);
+      }
+    }
+    return false;
+  }
+
   function creationFormVisible() {
     if (isCreationPage()) return true;
     return findByExactText("发布计划").length > 0;
@@ -353,8 +369,10 @@
   }
 
   function planSearchInput() {
-    const inputs = Array.from(document.querySelectorAll("input")).filter((input) => visible(input));
-    return inputs.find((input) => /计划名称/.test(input.getAttribute("placeholder") || "")) || null;
+    const inputs = Array.from(document.querySelectorAll("input")).filter((input) =>
+      /计划名称/.test(input.getAttribute("placeholder") || "")
+    );
+    return inputs.find(visible) || inputs[0] || null;
   }
 
   function pressEnter(input) {
@@ -597,11 +615,30 @@
     return { ok: true, publishedName: renamed.name || currentPlanName() || item.planName, renamed: renamed.changed };
   }
 
+  let autoRetryTimer = null;
+
+  function scheduleAutoRetry(jobId, token, count, index) {
+    if (!autoRetry) return;
+    clearTimeout(autoRetryTimer);
+    autoRetryTimer = setTimeout(async () => {
+      const latest = await storageGet();
+      if (!latest || latest.id !== jobId || latest.status !== "stopped") return;
+      if (latest.autoRetryToken !== token || latest.autoRetryCount !== count || latest.autoRetryIndex !== index) return;
+      await continueStopped(true);
+    }, autoRetry.DELAY_MS);
+  }
+
   async function stopAndShow(job, reason) {
     const stopped = core.stopJob(job, reason);
-    await storageSet(stopped);
-    renderStatus(stopped);
-    return stopped;
+    const plan = autoRetry ? autoRetry.nextAttempt(stopped, reason) : { retry: false, exhausted: false, patch: {} };
+    const next = Object.assign({}, stopped, plan.patch);
+    if (plan.exhausted) next.reason = String(next.reason || "") + "（已自动重试 " + autoRetry.MAX_RETRIES + " 次仍失败，请人工处理）";
+    await storageSet(next);
+    renderStatus(next);
+    if (plan.retry && next.autoRetryToken) {
+      scheduleAutoRetry(next.id, next.autoRetryToken, next.autoRetryCount, next.index);
+    }
+    return next;
   }
 
   async function watchPublishSuccess(index) {
@@ -918,6 +955,7 @@
         if (!latest || !core.canExecute(latest) || latest.step !== "await_result") return;
         await clearPlanSearch();
         const next = Object.assign({}, core.markDone(latest, { createdId: null, skippedEnable: true, publishedName: latest.publishedName }), {
+          ownerTab: tabToken,
           copyClaim: "",
           copyClaimIndex: null,
           creationClaim: "",
@@ -946,6 +984,7 @@
         skippedEnable: Boolean(enabled.skippedEnable),
         publishedName: latest.publishedName,
       }), {
+        ownerTab: tabToken,
         copyClaim: "",
         copyClaimIndex: null,
         creationClaim: "",
@@ -963,10 +1002,19 @@
     }
 
     if (job.step !== "copy") return;
+    if (job.ownerTab && job.ownerTab !== tabToken) return;
     const motherId = String(job.mother.id);
-    const revealed = await revealPlan(motherId);
+    const motherName = core.normalizeText((job.mother && job.mother.name) || "");
+    const revealed = await searchMotherPlan(motherId, motherName);
     if (!revealed) {
-      await stopAndShow(job, "列表里找不到母计划 " + motherId + "。请留在勾选母计划的那个列表后再继续。");
+      await clearPlanSearch();
+      const groupName = core.normalizeText((job.mother && job.mother.groupName) || "");
+      await stopAndShow(
+        job,
+        "列表里找不到母计划 " + motherId + (motherName ? "（" + motherName + "）" : "") + "。" +
+          (groupName ? "母计划所在广告组是「" + groupName + "」，" : "") +
+          "请回到能显示这条母计划的计划列表（清空筛选或回到对应广告组），确认这一行可见后再点继续。"
+      );
       return;
     }
     const copy = findCopyButton(motherId);
@@ -1229,7 +1277,7 @@
     return { ok: false, reason: "读取人群包超时。可以再点一次列出清单。", names: [] };
   }
 
-  async function continueStopped() {
+  async function continueStopped(preserveAutoRetry) {
     const job = await storageGet();
     if (!job || (job.status !== "stopped" && job.status !== "running")) return;
     const next = Object.assign({}, job, {
@@ -1243,10 +1291,16 @@
       creationClaimIndex: null,
       publishClickedIndex: null,
     });
+    if (!preserveAutoRetry) {
+      next.autoRetryCount = 0;
+      next.autoRetryIndex = null;
+      next.autoRetryToken = "";
+    }
     if ((next.step === "await_creation" || next.step === "creation") && isListPage() && !creationFormVisible()) {
       next.step = "copy";
     }
     if (!next.step || next.step === "idle") next.step = "copy";
+    if (isListPage()) next.ownerTab = tabToken;
     await storageSet(next);
     renderStatus(next);
     await resume();
@@ -1433,14 +1487,15 @@
       setError(confirmed.reason);
       return;
     }
-    await storageSet(confirmed.job);
+    const job = Object.assign({}, confirmed.job, { ownerTab: tabToken });
+    await storageSet(job);
     const box = panel();
     if (box) {
       box.querySelector(".qc-confirm-row").hidden = true;
       const summary = box.querySelector(".qc-summary");
-      if (summary) summary.textContent = core.buildSummary(confirmed.job);
+      if (summary) summary.textContent = core.buildSummary(job);
     }
-    renderStatus(confirmed.job);
+    renderStatus(job);
     await resume();
   }
 
@@ -1470,6 +1525,20 @@
     if (!isListPage()) return;
     checkStuckCreation().catch(() => {});
   }, 4000);
+
+  setInterval(() => {
+    checkStall().catch(() => {});
+  }, 15000);
+
+  async function checkStall() {
+    if (busy || !autoRetry) return;
+    const job = await storageGet();
+    if (!job || job.status !== "running" || !job.progressAt) return;
+    if (Date.now() - Number(job.progressAt) < autoRetry.STALL_MS) return;
+    const latest = await storageGet();
+    if (!latest || latest.id !== job.id || latest.status !== "running" || latest.progressAt !== job.progressAt) return;
+    await stopAndShow(latest, "超过 " + Math.round(autoRetry.STALL_MS / 1000) + " 秒没有进度，自动重新开始。");
+  }
 
   async function checkStuckCreation() {
     const job = await storageGet();

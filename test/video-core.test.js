@@ -71,6 +71,14 @@ test("成功创建视频修改任务并推进", () => {
   assert.equal(job.completed, 2);
 });
 
+test("保存结果文案判断：成功、失败和无关文案", () => {
+  assert.deepEqual(core.classifySaveText("计划保存成功"), { success: true, failure: "" });
+  assert.deepEqual(core.classifySaveText("更新计划成功"), { success: true, failure: "" });
+  assert.deepEqual(core.classifySaveText("更新计划失败，请重试"), { success: false, failure: "更新计划失败" });
+  assert.deepEqual(core.classifySaveText("网络异常，请重新提交"), { success: false, failure: "网络异常，请重新提交" });
+  assert.deepEqual(core.classifySaveText("正在加载"), { success: false, failure: "" });
+});
+
 test("停止和继续", () => {
   let job = core.createJob({
     plans: [{ id: "1", name: "计划A" }],

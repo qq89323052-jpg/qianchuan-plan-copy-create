@@ -2,6 +2,7 @@
   "use strict";
 
   const core = globalThis.QianchuanPlanVideoCore;
+  const autoRetry = globalThis.QcAutoRetry;
   if (!core) return;
   if (window.__qcPlanVideoLoaded) return;
   window.__qcPlanVideoLoaded = true;
@@ -199,7 +200,8 @@
 
   function storageSet(job) {
     return new Promise((resolve) => {
-      chrome.storage.local.set({ [JOB_KEY]: job }, () => resolve());
+      const next = job && autoRetry ? autoRetry.stampProgress(job) : job;
+      chrome.storage.local.set({ [JOB_KEY]: next }, () => resolve());
     });
   }
 
@@ -217,14 +219,33 @@
     return next;
   }
 
+  let autoRetryTimer = null;
+
+  function scheduleAutoRetry(jobId, token, count, index) {
+    if (!autoRetry) return;
+    clearTimeout(autoRetryTimer);
+    autoRetryTimer = setTimeout(async () => {
+      const latest = await storageGet();
+      if (!latest || latest.id !== jobId || latest.status !== "stopped") return;
+      if (latest.autoRetryToken !== token || latest.autoRetryCount !== count || latest.autoRetryIndex !== index) return;
+      await continueStopped(true);
+    }, autoRetry.DELAY_MS);
+  }
+
   async function stopById(jobId, reason) {
     const job = await storageGet();
     if (!job || job.id !== jobId) return;
     const stopped = core.stopJob(job, reason);
-    await storageSet(stopped);
-    lastJob = stopped;
-    renderLaunch(stopped);
-    if (panel()) renderPanel(stopped);
+    const plan = autoRetry ? autoRetry.nextAttempt(stopped, reason) : { retry: false, exhausted: false, patch: {} };
+    const next = Object.assign({}, stopped, plan.patch);
+    if (plan.exhausted) next.reason = String(next.reason || "") + "（已自动重试 " + autoRetry.MAX_RETRIES + " 次仍失败，请人工处理）";
+    await storageSet(next);
+    lastJob = next;
+    renderLaunch(next);
+    if (panel()) renderPanel(next);
+    if (plan.retry && next.autoRetryToken) {
+      scheduleAutoRetry(next.id, next.autoRetryToken, next.autoRetryCount, next.index);
+    }
   }
 
   async function setDetail(jobId, detail) {
@@ -628,7 +649,7 @@
 
   function successToastVisible() {
     const text = document.body ? document.body.innerText || "" : "";
-    return text.indexOf("计划保存成功") !== -1 || text.indexOf("更新计划成功") !== -1;
+    return core.classifySaveText(text).success;
   }
 
   function saveFailureMessage() {
@@ -637,9 +658,39 @@
     ).filter(visible);
     for (const node of nodes) {
       const text = textOf(node);
-      if (/更新计划失败|保存失败|网络异常，请重新提交|提交失败/.test(text)) return text.slice(0, 240);
+      if (core.classifySaveText(text).failure) return text.slice(0, 240);
     }
     return "";
+  }
+
+  // 只检查新加/改动的文本，避免每 100ms 对整页做一次 innerText 重排；兜底扫描每 5 次轮询做一次。
+  function watchSaveResult() {
+    let success = false;
+    let failure = "";
+    const remember = (text) => {
+      const result = core.classifySaveText(text);
+      if (result.success) success = true;
+      if (result.failure && !failure) failure = result.failure;
+    };
+    const inspect = (node) => {
+      if (!node) return;
+      if (node.nodeType === Node.TEXT_NODE) remember(node.textContent);
+      else if (node.nodeType === Node.ELEMENT_NODE && !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/i.test(node.tagName)) {
+        remember(node.textContent);
+      }
+    };
+    const observer = new MutationObserver((records) => {
+      records.forEach((record) => {
+        if (record.type === "characterData") inspect(record.target.parentElement || record.target);
+        else record.addedNodes.forEach(inspect);
+      });
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    return {
+      success: () => success,
+      failure: () => failure,
+      stop: () => observer.disconnect(),
+    };
   }
 
   async function selectVideoByLink(link, index) {
@@ -652,7 +703,6 @@
     const beforeCount = drawerSelectedCount(drawer);
     setNativeInput(search, link);
     pressEnter(search);
-    await sleep(600);
     const startedAt = Date.now();
     let card = null;
     const deadline = Date.now() + 12000;
@@ -679,7 +729,7 @@
         card = cards[0];
         break;
       }
-      await sleep(250);
+      await sleep(75);
     }
     if (!card) {
       return { ok: false, reason: "第 " + (index + 1) + " 个视频链接搜索时间过长，没有确定到唯一视频：" + link };
@@ -690,7 +740,7 @@
       const currentDrawer = findVideoDrawer();
       if (!currentDrawer) return false;
       return drawerSelectedCount(currentDrawer) > before;
-    }, 5000, 150);
+    }, 5000, 75);
     if (!picked) {
       return { ok: false, reason: "点了第 " + (index + 1) + " 个视频后没有确认选中：" + link };
     }
@@ -704,7 +754,7 @@
     const ready = await waitFor(
       () => isEditPage() && findSaveButton() && (findClearButton() || findAddVideoButton()),
       30000,
-      250
+      100
     );
     if (!ready) {
       await stopById(jobId, "直播加热编辑页没有加载出视频区和保存按钮。");
@@ -720,7 +770,7 @@
         return;
       }
       clickElement(clear);
-      const modal = await waitFor(findClearModal, 5000, 150);
+      const modal = await waitFor(findClearModal, 5000, 75);
       if (modal) {
         const confirm = clearModalConfirm();
         if (!confirm) {
@@ -729,26 +779,26 @@
         }
         clickElement(confirm);
       }
-      const cleared = await waitFor(() => creativeCards().length === 0, 10000, 200);
+      const cleared = await waitFor(() => creativeCards().length === 0, 10000, 100);
       if (!cleared) {
         await stopById(jobId, "点了「一键清空」后原视频没有清掉，已停止，没有保存。");
         return;
       }
     }
 
-    const add = await waitFor(findAddVideoButton, 8000, 200);
+    const add = await waitFor(findAddVideoButton, 8000, 100);
     if (!add) {
       await stopById(jobId, "找不到可用的「添加视频」按钮，已停止，没有保存。");
       return;
     }
     await setDetail(jobId, "正在打开添加视频");
     clickElement(add);
-    const drawer = await waitFor(findVideoDrawer, 12000, 200);
+    const drawer = await waitFor(findVideoDrawer, 12000, 100);
     if (!drawer) {
       await stopById(jobId, "点了「添加视频」后没有打开视频选择抽屉，已停止，没有保存。");
       return;
     }
-    const search = await waitFor(() => drawerLinkSearchInput(findVideoDrawer()), 8000, 200);
+    const search = await waitFor(() => drawerLinkSearchInput(findVideoDrawer()), 8000, 100);
     if (!search) {
       await stopById(jobId, "视频选择抽屉里找不到视频链接搜索框，已停止，没有保存。");
       return;
@@ -782,12 +832,14 @@
     }
     await setDetail(jobId, "正在确认添加视频");
     clickElement(confirm);
-    const closed = await waitFor(() => !findVideoDrawer(), 10000, 200);
+    const [closed, added] = await Promise.all([
+      waitFor(() => !findVideoDrawer(), 10000, 75),
+      waitFor(() => creativeCards().length === job.videoLinks.length, 12000, 75),
+    ]);
     if (!closed) {
       await stopById(jobId, "点了视频抽屉「确定」后抽屉没有关闭，已停止，没有保存。");
       return;
     }
-    const added = await waitFor(() => creativeCards().length === job.videoLinks.length, 12000, 200);
     if (!added) {
       await stopById(
         jobId,
@@ -808,33 +860,41 @@
       savedPlanId: "",
     });
     if (!saving || saving.status !== "running") return;
-    await setDetail(jobId, "正在保存计划");
+    const watcher = watchSaveResult();
     clickElement(save);
 
-    for (let i = 0; i < 120; i += 1) {
-      await sleep(200);
-      if (!isEditPage()) break;
-      if (successToastVisible()) {
-        const latest = await storageGet();
-        if (!latest || latest.id !== jobId) return;
-        const saved = Object.assign({}, latest, {
-          step: "saved",
-          savedIndex: latest.index,
-          savedPlanId: plan.id,
-          detail: "已保存，等待回到计划列表",
-          updatedAt: Date.now(),
-        });
-        await storageSet(saved);
-        lastJob = saved;
-        renderLaunch(saved);
-        if (panel()) renderPanel(saved);
-        return;
+    try {
+      for (let i = 0; i < 240; i += 1) {
+        await sleep(100);
+        if (!isEditPage()) break;
+        const verdict = { success: watcher.success(), failure: watcher.failure() };
+        if (i % 5 === 4) {
+          if (!verdict.success) verdict.success = successToastVisible();
+          if (!verdict.failure) verdict.failure = saveFailureMessage();
+        }
+        if (verdict.success) {
+          const latest = await storageGet();
+          if (!latest || latest.id !== jobId) return;
+          const saved = Object.assign({}, latest, {
+            step: "saved",
+            savedIndex: latest.index,
+            savedPlanId: plan.id,
+            detail: "已保存，等待回到计划列表",
+            updatedAt: Date.now(),
+          });
+          await storageSet(saved);
+          lastJob = saved;
+          renderLaunch(saved);
+          if (panel()) renderPanel(saved);
+          return;
+        }
+        if (verdict.failure) {
+          await stopById(jobId, verdict.failure);
+          return;
+        }
       }
-      const failure = saveFailureMessage();
-      if (failure) {
-        await stopById(jobId, failure);
-        return;
-      }
+    } finally {
+      watcher.stop();
     }
     if (isEditPage()) {
       const latest = await storageGet();
@@ -992,6 +1052,16 @@
       return;
     }
     await editLiveHeating(job, plan);
+  }
+
+  async function checkStall() {
+    if (busy || !autoRetry) return;
+    const job = await storageGet();
+    if (!job || job.status !== "running" || !job.progressAt) return;
+    if (Date.now() - Number(job.progressAt) < autoRetry.STALL_MS) return;
+    const latest = await storageGet();
+    if (!latest || latest.id !== job.id || latest.status !== "running" || latest.progressAt !== job.progressAt) return;
+    await stopById(latest.id, "超过 " + Math.round(autoRetry.STALL_MS / 1000) + " 秒没有进度，自动重新开始。");
   }
 
   async function withJobLock(task) {
@@ -1390,10 +1460,15 @@
     tick().catch(() => {});
   }
 
-  async function continueStopped() {
+  async function continueStopped(preserveAutoRetry) {
     const box = panel();
     const job = await storageGet();
     if (!job || job.status !== "stopped") return;
+    if (!preserveAutoRetry) {
+      job.autoRetryCount = 0;
+      job.autoRetryIndex = null;
+      job.autoRetryToken = "";
+    }
     setError("");
     if (isListPage()) {
       const saveReturned = job.step === "saved" || job.step === "saving" || job.savedIndex === job.index;
@@ -1525,5 +1600,8 @@
     setInterval(() => {
       tick().catch(() => {});
     }, 1000);
+    setInterval(() => {
+      checkStall().catch(() => {});
+    }, 15000);
   });
 })();

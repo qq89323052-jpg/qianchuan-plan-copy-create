@@ -2,6 +2,7 @@
   "use strict";
 
   const core = globalThis.QianchuanPlanCopyCore;
+  const autoRetry = globalThis.QcAutoRetry;
   const JOB_KEY = "qianchuanPlanCopyJob";
   const LIST_PATH = "/brand_bid/promotion/";
   const HIDE_BUTTONS_KEY = "qcPlanToolboxHideLaunchButtons";
@@ -308,7 +309,8 @@
 
   function storageSet(job) {
     return new Promise((resolve) => {
-      chrome.storage.local.set({ [JOB_KEY]: job }, () => resolve());
+      const next = job && autoRetry ? autoRetry.stampProgress(job) : job;
+      chrome.storage.local.set({ [JOB_KEY]: next }, () => resolve());
     });
   }
 
@@ -814,20 +816,128 @@
     });
   }
 
-  async function removeExistingMaterials(section) {
-    for (let guard = 0; guard < 30; guard += 1) {
-      const cards = pageMaterialCards();
-      if (!cards.length) return { ok: true };
-      const closes = closeButtons(document).filter((node) => {
-        if (node.closest(".oc-create-material-submit-bar-wrapper")) return false;
+  function hoverElement(el) {
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+    };
+    ["mouseover", "mouseenter", "mousemove"].forEach((type) => {
+      el.dispatchEvent(new MouseEvent(type, init));
+    });
+  }
+
+  function insideMaterialOverlay(node) {
+    if (!node || !node.closest) return false;
+    if (node.closest(".oc-create-material-submit-bar-wrapper")) return true;
+    return Boolean(node.closest("[class*='drawer'], [role='dialog']"));
+  }
+
+  function cardDeleteControls(card) {
+    const found = [];
+    const add = (node) => {
+      if (!node || found.indexOf(node) !== -1 || insideMaterialOverlay(node)) return;
+      found.push(node);
+    };
+    Array.from(
+      card.querySelectorAll(
+        ".create-lite-material-card-close, .oc-create-material-card-close, [class*='material-card-close'], [class*='material-card-delete'], [class*='material-card-remove'], [aria-label*='删除'], [aria-label*='移除'], [title*='删除'], [title*='移除'], [class*='close'], [class*='delete'], [class*='remove'], [data-auto-id*='close'], [data-auto-id*='delete']"
+      )
+    ).forEach(add);
+    Array.from(card.querySelectorAll("button, [role='button'], a, span, i")).forEach((node) => {
+      const text = ownText(node);
+      if (text === "删除" || text === "移除") add(node.closest("button, [role='button'], a") || node);
+    });
+    return found.filter((node) => !found.some((other) => other !== node && node.contains(other)));
+  }
+
+  function pageDeleteControls(cards) {
+    const found = [];
+    const add = (node) => {
+      if (node && found.indexOf(node) === -1) found.push(node);
+    };
+    (cards || pageMaterialCards()).forEach((card) => cardDeleteControls(card).forEach(add));
+    closeButtons(document).forEach((node) => {
+      if (!insideMaterialOverlay(node)) add(node);
+    });
+    return found;
+  }
+
+  function findClearAllButton() {
+    return (
+      findByExactText("一键清空").find((node) => {
+        if (!visible(node)) return false;
+        if (node.closest("#qc-plan-copy-panel, #qc-plan-create-panel, #qc-plan-video-panel")) return false;
         if (node.closest("[class*='drawer'], [role='dialog']")) return false;
         return true;
-      });
-      if (!closes.length) {
-        return { ok: false, reason: "原素材还在，但创意区域找不到删除按钮，已停止，没有提交。" };
+      }) || null
+    );
+  }
+
+  function clearConfirmButton() {
+    const modal = Array.from(document.querySelectorAll(".ovui-modal, [role='dialog']"))
+      .filter(visible)
+      .find((node) => /清空/.test(textOf(node)));
+    if (!modal) return null;
+    return (
+      Array.from(modal.querySelectorAll("button")).find(
+        (button) => visible(button) && !button.disabled && /^(确定|确认|确定清空|确认清空|清空|全部清空)$/.test(textOf(button))
+      ) || null
+    );
+  }
+
+  async function clearAllMaterials() {
+    const hit = findClearAllButton();
+    if (!hit) return false;
+    clickElement(hit.closest("button, [role='button'], a") || hit);
+    let confirmed = false;
+    for (let i = 0; i < 50; i += 1) {
+      if (!confirmed) {
+        const confirm = clearConfirmButton();
+        if (confirm) {
+          clickElement(confirm);
+          confirmed = true;
+        }
       }
-      closes[0].dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-      closes[0].click();
+      if (!pageMaterialCards().length) return true;
+      await sleep(100);
+    }
+    return !pageMaterialCards().length;
+  }
+
+  async function removeExistingMaterials(section) {
+    if (!pageMaterialCards().length) return { ok: true };
+    // 新版复制页创意区自带「一键清空」，比逐张找右上角删除图标更可靠。
+    if (await clearAllMaterials()) return { ok: true };
+    for (let guard = 0; guard < 30; guard += 1) {
+      let cards = pageMaterialCards();
+      if (!cards.length) return { ok: true };
+      let controls = pageDeleteControls(cards);
+      if (!controls.length) {
+        cards.forEach(hoverElement);
+        await sleep(200);
+        cards = pageMaterialCards();
+        controls = pageDeleteControls(cards);
+      }
+      if (!controls.length) {
+        return {
+          ok: false,
+          reason:
+            "原素材还在，但创意区域找不到删除按钮（已悬停 " +
+            cards.length +
+            " 个素材卡片仍未出现）。已停止，没有提交。请把创意区截图发给作者。",
+        };
+      }
+      const control = controls[0];
+      const card = cards.find((item) => item.contains(control)) || cards[0];
+      hoverElement(card);
+      await sleep(80);
+      hoverElement(control);
+      clickElement(control);
       await sleep(250);
     }
     if (pageMaterialCards().length) {
@@ -1481,11 +1591,30 @@
     return hits[0].closest("button, [role='button']") || hits[0];
   }
 
+  let autoRetryTimer = null;
+
+  function scheduleAutoRetry(jobId, token, count, index) {
+    if (!autoRetry) return;
+    clearTimeout(autoRetryTimer);
+    autoRetryTimer = setTimeout(async () => {
+      const latest = await storageGet();
+      if (!latest || latest.id !== jobId || latest.status !== "stopped") return;
+      if (latest.autoRetryToken !== token || latest.autoRetryCount !== count || latest.autoRetryIndex !== index) return;
+      await continueStopped(true);
+    }, autoRetry.DELAY_MS);
+  }
+
   async function stopAndShow(job, reason) {
     const stopped = core.stopJob(job, reason);
-    await storageSet(stopped);
-    renderStatus(stopped);
-    return stopped;
+    const plan = autoRetry ? autoRetry.nextAttempt(stopped, reason) : { retry: false, exhausted: false, patch: {} };
+    const next = Object.assign({}, stopped, plan.patch);
+    if (plan.exhausted) next.reason = String(next.reason || "") + "（已自动重试 " + autoRetry.MAX_RETRIES + " 次仍失败，请人工处理）";
+    await storageSet(next);
+    renderStatus(next);
+    if (plan.retry && next.autoRetryToken) {
+      scheduleAutoRetry(next.id, next.autoRetryToken, next.autoRetryCount, next.index);
+    }
+    return next;
   }
 
   async function handleCreation(job) {
@@ -2101,7 +2230,7 @@
     return job;
   }
 
-  async function continueStopped() {
+  async function continueStopped(preserveAutoRetry) {
     const stored = await storageGet();
     const job = applyPanelDelivery(stored);
     if (!job || (job.status !== "stopped" && job.status !== "running")) return;
@@ -2116,6 +2245,11 @@
       creationClaimIndex: null,
       publishClickedIndex: null,
     });
+    if (!preserveAutoRetry) {
+      next.autoRetryCount = 0;
+      next.autoRetryIndex = null;
+      next.autoRetryToken = "";
+    }
     if (job.status === "running" && (next.step === "await_creation" || next.step === "creation") && isListPage() && !creationFormVisible()) {
       next.step = "copy";
     }
@@ -2355,6 +2489,20 @@
     if (!isListPage()) return;
     checkStuckCreation().catch(() => {});
   }, 4000);
+
+  setInterval(() => {
+    checkStall().catch(() => {});
+  }, 15000);
+
+  async function checkStall() {
+    if (busy || !autoRetry) return;
+    const job = await storageGet();
+    if (!job || job.status !== "running" || !job.progressAt) return;
+    if (Date.now() - Number(job.progressAt) < autoRetry.STALL_MS) return;
+    const latest = await storageGet();
+    if (!latest || latest.id !== job.id || latest.status !== "running" || latest.progressAt !== job.progressAt) return;
+    await stopAndShow(latest, "超过 " + Math.round(autoRetry.STALL_MS / 1000) + " 秒没有进度，自动重新开始。");
+  }
 
   async function checkStuckCreation() {
     const job = await storageGet();
