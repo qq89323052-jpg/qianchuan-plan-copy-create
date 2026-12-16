@@ -42,6 +42,19 @@
   margin: 8px 0 4px;
 }
 
+#qc-plan-copy-panel .qc-original-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: normal;
+  cursor: pointer;
+}
+
+#qc-plan-copy-panel .qc-original-toggle input {
+  width: auto;
+  margin: 0;
+}
+
 #qc-plan-copy-panel input[type="text"],
 #qc-plan-copy-panel textarea,
 #qc-plan-copy-panel select {
@@ -56,6 +69,13 @@
 #qc-plan-copy-panel textarea {
   min-height: 72px;
   resize: vertical;
+}
+
+#qc-plan-copy-panel select:disabled,
+#qc-plan-copy-panel textarea:disabled {
+  background: #f3f4f6;
+  color: #8a9099;
+  cursor: not-allowed;
 }
 
 #qc-plan-copy-panel .qc-actions {

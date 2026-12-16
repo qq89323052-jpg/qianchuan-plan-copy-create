@@ -1668,10 +1668,12 @@
       await stopAndShow(job, group.reason);
       return;
     }
-    const materials = await replaceMaterials(job);
-    if (!materials.ok) {
-      await stopAndShow(job, materials.reason);
-      return;
+    if (core.shouldReplaceCreative(job)) {
+      const materials = await replaceMaterials(job);
+      if (!materials.ok) {
+        await stopAndShow(job, materials.reason);
+        return;
+      }
     }
     if (core.shouldTouchAudience(job)) {
       await stopAndShow(job, "这次不应修改定向，已停止。");
@@ -2363,7 +2365,7 @@
       box.id = "qc-plan-copy-panel";
       box.innerHTML =
         "<h2>复制计划并统一换素材</h2>" +
-        "<div>先勾选要复制的计划，再填写广告组和素材。确认前不会开始复制。</div>" +
+        "<div>先勾选要复制的计划，再填写广告组和素材；不用换素材时勾选「使用原计划视频」。确认前不会开始复制。</div>" +
         "<label>新计划放到哪个广告组</label>" +
         "<select class='qc-group'><option value=''>请先抓取广告组</option></select>" +
         "<div class='qc-actions'><button type='button' class='qc-secondary qc-grab-groups'>抓取广告组</button></div>" +
@@ -2371,6 +2373,7 @@
         "<select class='qc-kind'><option value='video'>视频</option><option value='image'>画面</option></select>" +
         "<label>素材名称或 ID，一行一个</label>" +
         "<textarea class='qc-materials' placeholder='一行一个'></textarea>" +
+        "<label class='qc-original-toggle'><input type='checkbox' class='qc-use-original'> 使用原计划视频（不换素材）</label>" +
         "<label>投放方式（可选）</label>" +
         "<select class='qc-delivery'>" +
         "<option value='keep'>沿用原计划</option>" +
@@ -2418,6 +2421,16 @@
       };
       box.querySelector(".qc-delivery").addEventListener("change", syncDeliveryFields);
       syncDeliveryFields();
+      const syncOriginalFields = () => {
+        const useOriginal = box.querySelector(".qc-use-original").checked;
+        box.querySelector(".qc-kind").disabled = useOriginal;
+        box.querySelector(".qc-materials").disabled = useOriginal;
+        box.querySelector(".qc-materials").placeholder = useOriginal
+          ? "已勾选使用原计划视频，不需要填写"
+          : "一行一个";
+      };
+      box.querySelector(".qc-use-original").addEventListener("change", syncOriginalFields);
+      syncOriginalFields();
 
       box.querySelector(".qc-grab-groups").addEventListener("click", () => grabGroups());
       loadSavedGroups();
@@ -2447,13 +2460,15 @@
     const box = panel();
     if (!box) return;
     const collected = await collectPlans();
+    const useOriginal = box.querySelector(".qc-use-original").checked;
     const draft = {
       plans: collected.selected,
       displayedSelectedCount: collected.displayedSelectedCount,
       knownIds: collected.all.map((plan) => plan.id),
       targetGroup: box.querySelector(".qc-group").value,
       materialKind: box.querySelector(".qc-kind").value,
-      materials: core.parseMaterials(box.querySelector(".qc-materials").value),
+      materials: useOriginal ? [] : core.parseMaterials(box.querySelector(".qc-materials").value),
+      useOriginalCreative: useOriginal,
       deliveryMode: box.querySelector(".qc-delivery").value,
       bidPrice: box.querySelector(".qc-bid").value,
       heatingTarget: box.querySelector(".qc-heating").value,
