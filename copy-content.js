@@ -20,6 +20,13 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  function activateThisTab() {
+    // 后台标签页会被 Chrome 节流，开启新计划前先切回前台。
+    try {
+      chrome.runtime.sendMessage({ type: "qc-activate-tab" });
+    } catch (error) {}
+  }
+
   function visible(el) {
     if (!el || !(el instanceof Element)) return false;
     const style = window.getComputedStyle(el);
@@ -1970,6 +1977,7 @@
           }
         }
         if (ready) {
+          activateThisTab();
           await sleep(1500);
           const latest = await storageGet();
           if (!latest || !core.canExecute(latest) || latest.step !== "await_result" || latest.index !== job.index) return;
@@ -1998,6 +2006,7 @@
         }
         }
       }
+      activateThisTab();
       await ensurePlanTab();
       let enabled = await enableNewPlan(job);
       for (let i = 0; i < 16 && !enabled.ok && /没有认出新计划/.test(enabled.reason); i += 1) {

@@ -4,6 +4,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ tabId: sender.tab ? sender.tab.id : null });
     return;
   }
+  if (message.type === "qc-activate-tab") {
+    if (sender.tab && sender.tab.id != null) {
+      chrome.tabs.update(sender.tab.id, { active: true }, () => void chrome.runtime.lastError);
+    }
+    sendResponse({ ok: true });
+    return;
+  }
   if (message.type === "qc-plan-video-close-tab") {
     const targetId = Number(message.tabId);
     if (!targetId || (sender.tab && targetId === sender.tab.id)) {

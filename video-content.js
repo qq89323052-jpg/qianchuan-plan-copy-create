@@ -70,6 +70,13 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  function activateThisTab() {
+    // 后台标签页会被 Chrome 节流，回到列表收尾前先切回前台。
+    try {
+      chrome.runtime.sendMessage({ type: "qc-activate-tab" });
+    } catch (error) {}
+  }
+
   function normalizeText(value) {
     return core.normalizeText(value);
   }
@@ -915,6 +922,9 @@
       await storageSet(Object.assign({}, job, { ownerTab: tabToken }));
       job = Object.assign({}, job, { ownerTab: tabToken });
     }
+    if (job.status === "running" && (job.step === "saved" || job.step === "saving" || job.step === "list")) {
+      activateThisTab();
+    }
 
     if (job.step === "saved" || job.step === "saving") {
       if (job.step === "saved" && job.savedIndex !== job.index) {
@@ -950,7 +960,7 @@
       return;
     }
     await setDetail(job.id, "等待计划列表稳定");
-    await sleep(1000);
+    await sleep(300);
     let latest = await storageGet();
     if (!latest || latest.id !== job.id) return;
     if (latest.pauseRequested || latest.stopRequested) {
@@ -969,7 +979,7 @@
       await applyPauseOrStop(latest);
       return;
     }
-    await sleep(700);
+    await sleep(200);
     latest = await storageGet();
     if (!latest || latest.id !== job.id) return;
     if (latest.pauseRequested || latest.stopRequested) {
