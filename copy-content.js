@@ -919,7 +919,10 @@
   }
 
   async function removeExistingMaterials(section) {
-    if (!pageMaterialCards().length) return { ok: true };
+    // v1.4.2：先看页面上有没有「一键清空」；即使新版托管计划卡片没被旧 selector 认出来，
+    // 也要先点清空，避免把新素材直接追加在原视频后面。
+    const hasClear = Boolean(findClearAllButton());
+    if (!pageMaterialCards().length && !hasClear) return { ok: true };
     // 新版复制页创意区自带「一键清空」，比逐张找右上角删除图标更可靠。
     if (await clearAllMaterials()) return { ok: true };
     for (let guard = 0; guard < 30; guard += 1) {
