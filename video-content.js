@@ -612,6 +612,24 @@
     );
   }
 
+  // v1.4.3：新版清空确认弹窗不一定有 .ovui-modal / role=dialog；直接按可见的「确定」
+  // 文字往上找包含“清空”的弹层，找到就点（截图：确定要清空吗 → 确定）。
+  function clearConfirmByText() {
+    const nodes = findByExactText("确定").filter((node) => {
+      if (node.closest("#qc-plan-video-panel, #qc-plan-video-launch")) return false;
+      if (node.closest("[class*='drawer']")) return false;
+      let scope = node;
+      for (let depth = 0; depth < 8 && scope; depth += 1) {
+        if (/清空/.test(textOf(scope))) return true;
+        scope = scope.parentElement;
+      }
+      return false;
+    });
+    const leaves = nodes.filter((node) => !nodes.some((other) => other !== node && node.contains(other)));
+    if (!leaves.length) return null;
+    return leaves[0].closest("button, [role='button'], a") || leaves[0];
+  }
+
   function findVideoDrawer() {
     const candidates = Array.from(document.querySelectorAll(".ovui-drawer__wrap--right, .ovui-drawer")).filter(visible);
     for (const node of candidates) {
@@ -831,13 +849,8 @@
     if (clear) {
       await setDetail(jobId, "正在一键清空原视频");
       clickElement(clear);
-      const modal = await waitFor(findClearModal, 5000, 75);
-      if (modal) {
-        const confirm = clearModalConfirm();
-        if (!confirm) {
-          await stopById(jobId, "清空确认弹窗里找不到「确定」按钮，已停止，没有保存。");
-          return;
-        }
+      const confirm = await waitFor(clearConfirmByText, 5000, 75);
+      if (confirm) {
         clickElement(confirm);
       }
       const cleared = await waitFor(() => {

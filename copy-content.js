@@ -888,15 +888,24 @@
   }
 
   function clearConfirmButton() {
-    const modal = Array.from(document.querySelectorAll(".ovui-modal, [role='dialog']"))
-      .filter(visible)
-      .find((node) => /清空/.test(textOf(node)));
-    if (!modal) return null;
-    return (
-      Array.from(modal.querySelectorAll("button")).find(
-        (button) => visible(button) && !button.disabled && /^(确定|确认|确定清空|确认清空|清空|全部清空)$/.test(textOf(button))
-      ) || null
-    );
+    // v1.4.3：清空确认弹窗新版可能不是 .ovui-modal/role=dialog；按可见的「确定/确认」
+    // 文字往上找包含“清空”的弹层。
+    const hits = [];
+    ["确定", "确认", "确定清空", "确认清空", "全部清空"].forEach((label) => {
+      findByExactText(label).forEach((node) => {
+        if (node.closest("#qc-plan-copy-panel, #qc-plan-video-panel, #qc-plan-video-launch")) return;
+        if (node.closest("[class*='drawer']")) return;
+        let scope = node;
+        for (let depth = 0; depth < 8 && scope; depth += 1) {
+          if (/清空/.test(textOf(scope))) {
+            if (hits.indexOf(node) === -1) hits.push(node);
+            break;
+          }
+          scope = scope.parentElement;
+        }
+      });
+    });
+    return collapseNested(hits)[0] || null;
   }
 
   async function clearAllMaterials() {
