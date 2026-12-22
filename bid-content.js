@@ -51,9 +51,17 @@
 
   function clickElement(el) {
     if (!el) return;
-    el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    const rect = el.getBoundingClientRect();
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+    };
+    ["mouseover", "mouseenter", "mousedown", "mouseup"].forEach((type) => {
+      el.dispatchEvent(new MouseEvent(type, init));
+    });
     el.click();
   }
 
@@ -448,12 +456,19 @@
   }
 
   function findBidPopover() {
-    const direct = document.querySelector('[data-e2e$="__promotionBid_popover_opt"]');
-    if (direct && visible(direct)) return direct;
+    // 最可靠的信号：页面上出现了可见的「出价」弹框输入区；不要依赖弹框 class/隐藏模板顺序。
+    const boxes = Array.from(document.querySelectorAll('[data-auto-id="popover-input"]')).filter(visible);
+    for (const box of boxes) {
+      if (!box.querySelector("input")) continue;
+      const pop = box.closest(".ovui-popover, .oc-popover-operate");
+      return pop && visible(pop) ? pop : box;
+    }
+    const directives = Array.from(document.querySelectorAll('[data-e2e$="__promotionBid_popover_opt"]')).filter(visible);
+    if (directives.length) return directives[0];
     const pops = Array.from(document.querySelectorAll(".ovui-popover, .oc-popover-operate")).filter(visible);
     return (
       pops.find(
-        (pop) => pop.querySelector('[data-auto-id="popover-input"]') && pop.querySelector("input")
+        (pop) => pop.querySelector("input") && /出价/.test(textOf(pop))
       ) || null
     );
   }
@@ -516,30 +531,41 @@
   }
 
   async function applyOne(row) {
-    if (!(await revealPlan(row.id))) return { ok: false, reason: "列表里找不到这条计划" };
-    await sleep(150);
     const columns = findColumns();
     if (!columns) return { ok: false, reason: "找不到出价/有效看播成本列" };
-    const plan = visiblePlans().find((entry) => entry.id === String(row.id));
-    if (!plan) return { ok: false, reason: "列表里找不到这条计划" };
-    const cell = rowCells(plan.row)[columns.bid];
-    if (!cell) return { ok: false, reason: "找不到出价单元格" };
-    const control = cell.querySelector(".oc-promotion-bid") || cell;
-    hoverElement(control);
-    const iconWrap = await waitForValue(
-      () => control.querySelector(".oc-promotion-bid-header--icon"),
-      2500,
-      100
-    );
-    if (!iconWrap) return { ok: false, reason: "鼠标移到出价上后没有出现铅笔编辑图标" };
-    const icon = iconWrap.querySelector("iconpark-icon") || iconWrap;
-    clickElement(icon);
-    let popover = await waitForValue(findBidPopover, 2500, 100);
-    if (!popover) {
-      clickElement(iconWrap);
-      popover = await waitForValue(findBidPopover, 2000, 100);
+    let popover = null;
+    let iconMissing = false;
+    for (let attempt = 0; attempt < 3 && !popover; attempt += 1) {
+      if (!(await revealPlan(row.id))) return { ok: false, reason: "列表里找不到这条计划" };
+      await sleep(200);
+      const plan = visiblePlans().find((entry) => entry.id === String(row.id));
+      if (!plan) continue;
+      const cell = rowCells(plan.row)[columns.bid];
+      if (!cell) continue;
+      const control = cell.querySelector(".oc-promotion-bid") || cell;
+      hoverElement(control);
+      const iconWrap = await waitForValue(
+        () => control.querySelector(".oc-promotion-bid-header--icon"),
+        2000,
+        100
+      );
+      if (!iconWrap) {
+        iconMissing = true;
+        await sleep(200);
+        continue;
+      }
+      const icon = iconWrap.querySelector("iconpark-icon") || iconWrap;
+      clickElement(icon);
+      popover = await waitForValue(findBidPopover, 1800, 100);
+      if (!popover) {
+        await sleep(200);
+        clickElement(iconWrap);
+        popover = await waitForValue(findBidPopover, 1500, 100);
+      }
     }
-    if (!popover) return { ok: false, reason: "点了铅笔后没有弹出改价框" };
+    if (!popover) {
+      return { ok: false, reason: iconMissing ? "鼠标移到出价上后没有出现铅笔编辑图标" : "点了铅笔后没有弹出改价框" };
+    }
     return await fillBidPopover(popover, row);
   }
 
