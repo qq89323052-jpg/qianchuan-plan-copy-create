@@ -102,6 +102,14 @@
     return normalizeText(text);
   }
 
+  // v1.4.2：千川新版“一键清空”和“添加视频”是带蓝色文字的链接/span，不再是 <button>。
+  // 按可见文字精确找，避免只查 button 时清空被跳过（托管计划/自定义计划都一样）。
+  function findByExactText(label, root) {
+    const scope = root || document;
+    const nodes = Array.from(scope.querySelectorAll("button, a, span, div, li, label, p"));
+    return nodes.filter((node) => visible(node) && (ownText(node) === label || textOf(node) === label));
+  }
+
   function clickElement(el) {
     if (!el) return;
     el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
@@ -561,11 +569,25 @@
   }
 
   function findClearButton() {
-    return findButton("一键清空", { excludeDrawer: true, excludeModal: true });
+    const nodes = findByExactText("一键清空").filter((node) => {
+      if (node.closest("#qc-plan-video-panel, #qc-plan-video-launch")) return false;
+      if (node.closest("[class*='drawer'], [role='dialog'], .ovui-modal")) return false;
+      return true;
+    });
+    const leaves = nodes.filter((node) => !nodes.some((other) => other !== node && node.contains(other)));
+    if (!leaves.length) return null;
+    return leaves[0].closest("button, [role='button'], a") || leaves[0];
   }
 
   function findAddVideoButton() {
-    return findButton("添加视频", { excludeDrawer: true, excludeModal: true });
+    const nodes = findByExactText("添加视频").filter((node) => {
+      if (node.closest("#qc-plan-video-panel, #qc-plan-video-launch, nav, aside")) return false;
+      if (node.closest("[class*='drawer'], [role='dialog'], .ovui-modal")) return false;
+      return true;
+    });
+    const leaves = nodes.filter((node) => !nodes.some((other) => other !== node && node.contains(other)));
+    if (!leaves.length) return null;
+    return leaves[0].closest("button, [role='button'], a") || leaves[0];
   }
 
   function findSaveButton() {
@@ -574,9 +596,9 @@
 
   function findClearModal() {
     return (
-      Array.from(document.querySelectorAll(".ovui-modal"))
+      Array.from(document.querySelectorAll(".ovui-modal, [role='dialog'], [class*='modal']"))
         .filter(visible)
-        .find((modal) => textOf(modal).indexOf("确定要清空吗") !== -1) || null
+        .find((modal) => /清空|确定要清空吗/.test(textOf(modal))) || null
     );
   }
 
@@ -585,7 +607,7 @@
     if (!modal) return null;
     return (
       Array.from(modal.querySelectorAll("button")).find(
-        (button) => visible(button) && textOf(button) === "确定" && !button.disabled
+        (button) => visible(button) && !button.disabled && /^(确定|确认|确定清空|确认清空|全部清空)$/.test(textOf(button))
       ) || null
     );
   }
@@ -648,12 +670,44 @@
   }
 
   function creativeCards() {
-    return Array.from(document.querySelectorAll(".oc-create-material-card-wrapper")).filter(
+    // 自定义创意和托管计划（智能优选素材/基础素材）的卡片类名可能有差异，全部兼容。
+    return Array.from(
+      document.querySelectorAll(
+        ".oc-create-material-card-wrapper, .create-lite-material-card-wrapper, [data-auto-id='create-material-card'], [class*='material-card-wrapper']"
+      )
+    ).filter(
       (card) =>
         visible(card) &&
-        !card.closest(".ovui-drawer") &&
-        !card.closest(".oc-create-material-submit-bar-wrapper")
+        !card.closest(".ovui-drawer, [class*='drawer'], .ovui-modal, [role='dialog']") &&
+        !card.closest(".oc-create-material-submit-bar-wrapper") &&
+        !card.closest("#qc-plan-video-panel, #qc-plan-video-launch")
     );
+  }
+
+  // 页面上的“已添加: N/M”文字和卡片一一对应；托管计划新版界面卡片 class 可能变化，文字兜底。
+  function creativeCountFromText() {
+    const nodes = Array.from(document.querySelectorAll("span, div, p, a, button, em, strong")).filter(visible);
+    for (const node of nodes) {
+      const text = textOf(node);
+      if (!/^已添加[：:]\s*\d+\s*\/\s*\d+/.test(text)) continue;
+      let scope = node;
+      for (let depth = 0; depth < 5 && scope; depth += 1) {
+        const whole = textOf(scope);
+        if (whole.indexOf("一键清空") !== -1 || whole.indexOf("添加视频") !== -1) {
+          const match = text.match(/^已添加[：:]\s*(\d+)/);
+          if (match) return Number(match[1]);
+        }
+        scope = scope.parentElement;
+      }
+    }
+    return null;
+  }
+
+  function pageVideoCount() {
+    const cards = creativeCards();
+    if (cards.length) return cards.length;
+    const byText = creativeCountFromText();
+    return byText === null ? 0 : byText;
   }
 
   function successToastVisible() {
@@ -770,14 +824,12 @@
       return;
     }
 
-    let cards = creativeCards();
-    if (cards.length > 0) {
+    // v1.4.2：先清空（托管计划、自定义计划都用页面上的「一键清空」），再添加新视频。
+    // 旧逻辑只查到旧卡片才清空；托管计划卡片 class 不同时会跳过清空，直接添加。
+    const existingCount = pageVideoCount();
+    const clear = findClearButton();
+    if (clear) {
       await setDetail(jobId, "正在一键清空原视频");
-      const clear = findClearButton();
-      if (!clear) {
-        await stopById(jobId, "找不到「一键清空」按钮，已停止，没有保存。");
-        return;
-      }
       clickElement(clear);
       const modal = await waitFor(findClearModal, 5000, 75);
       if (modal) {
@@ -788,11 +840,18 @@
         }
         clickElement(confirm);
       }
-      const cleared = await waitFor(() => creativeCards().length === 0, 10000, 100);
+      const cleared = await waitFor(() => {
+        if (creativeCards().length) return false;
+        if (findClearButton()) return false;
+        return true;
+      }, 10000, 100);
       if (!cleared) {
         await stopById(jobId, "点了「一键清空」后原视频没有清掉，已停止，没有保存。");
         return;
       }
+    } else if (existingCount > 0) {
+      await stopById(jobId, "找不到「一键清空」按钮，已停止，没有保存。");
+      return;
     }
 
     const add = await waitFor(findAddVideoButton, 8000, 100);
@@ -843,7 +902,7 @@
     clickElement(confirm);
     const [closed, added] = await Promise.all([
       waitFor(() => !findVideoDrawer(), 10000, 75),
-      waitFor(() => creativeCards().length === job.videoLinks.length, 12000, 75),
+      waitFor(() => pageVideoCount() === job.videoLinks.length, 12000, 75),
     ]);
     if (!closed) {
       await stopById(jobId, "点了视频抽屉「确定」后抽屉没有关闭，已停止，没有保存。");
@@ -852,7 +911,7 @@
     if (!added) {
       await stopById(
         jobId,
-        "添加后页面上的视频数量是 " + creativeCards().length + "，和要加的 " + job.videoLinks.length + " 个对不上，已停止，没有保存。"
+        "添加后页面上的视频数量是 " + pageVideoCount() + "，和要加的 " + job.videoLinks.length + " 个对不上，已停止，没有保存。"
       );
       return;
     }
