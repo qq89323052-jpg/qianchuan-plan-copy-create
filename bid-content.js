@@ -7,13 +7,10 @@
   window.__qcPlanBidLoaded = true;
 
   const LIST_PATH = "/brand_bid/promotion/";
-  const EDIT_PATH = "/brand_bid/creation/feed-live-heating";
   const HIDE_KEY = "qcPlanToolboxHideLaunchButtons";
-  const TASK_KEY = "qcPlanBidTask";
   let hideLaunchButtons = false;
   let reading = false;
   let running = false;
-  let taskBusy = false;
   let previewRows = [];
 
   function sleep(ms) {
@@ -420,33 +417,6 @@
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  function isEditPage() {
-    return location.pathname.indexOf(EDIT_PATH) !== -1;
-  }
-
-  function readTask() {
-    try {
-      const raw = sessionStorage.getItem(TASK_KEY);
-      if (!raw) return null;
-      const task = JSON.parse(raw);
-      return task && task.active ? task : null;
-    } catch (error) {
-      return null;
-    }
-  }
-
-  function writeTask(task) {
-    try {
-      sessionStorage.setItem(TASK_KEY, JSON.stringify(task));
-    } catch (error) {}
-  }
-
-  function clearTask() {
-    try {
-      sessionStorage.removeItem(TASK_KEY);
-    } catch (error) {}
-  }
-
   function showBanner(text) {
     let node = document.getElementById("qc-plan-bid-banner");
     if (!node) {
@@ -462,196 +432,115 @@
     node.style.display = "";
   }
 
-  function editUrlFor(task, id) {
-    const params = new URLSearchParams();
-    params.set("type", "edit");
-    params.set("adId", String(id));
-    if (task && task.aavid) params.set("aavid", String(task.aavid));
-    return location.origin + EDIT_PATH + "?" + params.toString();
+  function hoverElement(el) {
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+    };
+    ["mouseover", "mouseenter", "mousemove"].forEach((type) => {
+      el.dispatchEvent(new MouseEvent(type, init));
+    });
   }
 
-  function successCount(task) {
-    return (task.results || []).filter((result) => result && result.ok).length;
-  }
-
-  function failedCount(task) {
-    return (task.results || []).filter((result) => result && result.ok === false).length;
-  }
-
-  function finishTask(task, message) {
-    task.step = "finished";
-    task.message = message;
-    task.updatedAt = Date.now();
-    writeTask(task);
-    if (task.listUrl) location.href = task.listUrl;
-  }
-
-  function failTask(task, target, reason) {
-    task.results = task.results || [];
-    task.results[task.index] = { ok: false, reason: reason };
-    const remaining = task.targets.length - task.index;
-    finishTask(
-      task,
-      "批量改价已停止：" +
-        (target.name || target.id) +
-        "：" +
-        reason +
-        "。成功 " +
-        successCount(task) +
-        " 条，剩余 " +
-        remaining +
-        " 条未改。"
-    );
-  }
-
-  function editBidInput() {
-    const inputs = Array.from(document.querySelectorAll("input")).filter(
-      (input) =>
-        visible(input) &&
-        input.type !== "checkbox" &&
-        input.type !== "radio" &&
-        input.type !== "hidden" &&
-        !input.disabled &&
-        !input.readOnly
-    );
+  function findBidPopover() {
+    const direct = document.querySelector('[data-e2e$="__promotionBid_popover_opt"]');
+    if (direct && visible(direct)) return direct;
+    const pops = Array.from(document.querySelectorAll(".ovui-popover, .oc-popover-operate")).filter(visible);
     return (
-      inputs.find((input) => /请输入价格|请输入出价/.test(input.getAttribute("placeholder") || "")) ||
-      inputs.find((input) => {
-        let scope = input;
-        for (let depth = 0; depth < 5 && scope; depth += 1) {
-          if (/出价/.test(textOf(scope))) return true;
-          scope = scope.parentElement;
-        }
-        return false;
-      }) ||
-      null
-    );
-  }
-
-  function editSaveButton() {
-    return (
-      Array.from(document.querySelectorAll("button")).find(
-        (button) => visible(button) && !button.disabled && textOf(button) === "保存"
+      pops.find(
+        (pop) => pop.querySelector('[data-auto-id="popover-input"]') && pop.querySelector("input")
       ) || null
     );
   }
 
-  async function handleEditTask() {
-    const task = readTask();
-    if (!task || task.step !== "edit") return;
-    const target = task.targets && task.targets[task.index];
-    if (!target) return;
-    const adId = new URL(location.href).searchParams.get("adId");
-    if (!adId || String(adId) !== String(target.id)) return;
-
-    showBanner(
-      "批量改价 " +
-        (task.index + 1) +
-        "/" +
-        task.targets.length +
-        "：" +
-        (target.name || target.id) +
-        " → " +
-        target.newBid.toFixed(2) +
-        " 元"
-    );
-    const input = await waitForValue(editBidInput, 30000, 250);
-    if (!input) {
-      failTask(task, target, "编辑页没有加载出出价输入框");
-      return;
-    }
-    nativeSetInput(input, target.newBid.toFixed(2));
-    input.blur();
-    const written = await waitForValue(() => {
-      const current = editBidInput();
-      const value = core.parseNumber(current && current.value);
-      return value !== null && Math.round(value * 100) / 100 === target.newBid ? current : null;
-    }, 3000, 100);
-    if (!written) {
-      failTask(task, target, "出价没有写成 " + target.newBid.toFixed(2) + " 元");
-      return;
-    }
-    const save = await waitForValue(editSaveButton, 8000, 150);
-    if (!save) {
-      failTask(task, target, "编辑页找不到「保存」按钮");
-      return;
-    }
-
-    task.step = "saving";
-    task.updatedAt = Date.now();
-    writeTask(task);
-    clickElement(save);
-
-    const deadline = Date.now() + 15000;
-    while (Date.now() < deadline) {
-      await sleep(200);
-      if (!isEditPage()) return; // 已回到列表，由列表页核对保存后的出价
-      const verdict = core.classifySaveText(document.body ? document.body.innerText || "" : "");
-      if (verdict.failure) {
-        failTask(task, target, verdict.failure);
-        return;
-      }
-      if (verdict.success) {
-        await sleep(300);
-        if (isEditPage() && task.listUrl) location.href = task.listUrl;
-        return;
-      }
-    }
-    if (isEditPage()) failTask(task, target, "点保存后没有返回计划列表，保存结果未确认");
+  async function closeBidPopover(popover) {
+    if (!popover || !visible(popover)) return;
+    const cancel =
+      popover.querySelector('button[data-e2e="cancel_opt"]') ||
+      Array.from(popover.querySelectorAll("button")).find((button) => visible(button) && textOf(button) === "取消");
+    if (cancel) clickElement(cancel);
   }
 
-  async function handleListTask() {
-    const task = readTask();
-    if (!task) return;
-    if (task.step === "finished") {
-      showBanner(task.message || "批量改价结束");
-      clearTask();
-      return;
-    }
-    if (task.step !== "saving") return;
-    const target = task.targets && task.targets[task.index];
-    if (!target) {
-      finishTask(task, "批量改价：任务里找不到当前计划。");
-      return;
-    }
-    showBanner(
-      "批量改价：正在确认第 " + (task.index + 1) + "/" + task.targets.length + " 条保存结果：" + (target.name || target.id)
+  async function fillBidPopover(popover, row) {
+    const input = popover.querySelector(
+      '[data-auto-id="popover-input"] input, input.ovui-input, input'
     );
-    const ready = await waitForValue(() => (findColumns() && visiblePlans().length ? true : null), 25000, 300);
-    if (!ready) {
-      failTask(task, target, "保存后计划列表没有加载出来，结果未确认");
-      return;
+    if (!input) {
+      await closeBidPopover(popover);
+      return { ok: false, reason: "改价弹框里找不到出价输入框" };
     }
-    await revealPlan(target.id);
-    await sleep(250);
-    const plan = visiblePlans().find((entry) => entry.id === String(target.id));
-    const columns = findColumns();
-    const cell = plan && columns ? rowCells(plan.row)[columns.bid] : null;
-    const value = cell ? core.parseNumber(readBidCellValue(cell)) : null;
-    if (value === null || Math.round(value * 100) / 100 !== target.newBid) {
-      failTask(
-        task,
-        target,
-        "保存后列表出价是 " + (value === null ? "未知" : value) + "，没有确认变成 " + target.newBid.toFixed(2)
+    nativeSetInput(input, row.newBid.toFixed(2));
+    const written = await waitForValue(() => {
+      const value = core.parseNumber(input.value);
+      return value !== null && Math.round(value * 100) / 100 === row.newBid ? input : null;
+    }, 2000, 100);
+    if (!written) {
+      await closeBidPopover(popover);
+      return { ok: false, reason: "出价没有写成 " + row.newBid.toFixed(2) + " 元" };
+    }
+    const confirm =
+      popover.querySelector('button[data-e2e="ok_opt"]') ||
+      Array.from(popover.querySelectorAll("button")).find(
+        (button) => visible(button) && !button.disabled && textOf(button) === "确定"
       );
-      return;
+    if (!confirm) {
+      await closeBidPopover(popover);
+      return { ok: false, reason: "改价弹框里找不到「确定」按钮" };
     }
-    task.results = task.results || [];
-    task.results[task.index] = { ok: true };
-    task.index += 1;
-    if (task.index < task.targets.length) {
-      task.step = "edit";
-      task.updatedAt = Date.now();
-      writeTask(task);
-      await sleep(200);
-      location.href = editUrlFor(task, task.targets[task.index].id);
-      return;
+    clickElement(confirm);
+    const closed = await waitForValue(
+      () => (!popover.isConnected || !visible(popover) ? true : null),
+      8000,
+      100
+    );
+    if (!closed) {
+      await closeBidPopover(popover);
+      return { ok: false, reason: "点确定后改价弹框没有关闭" };
     }
-    task.step = "finished";
-    task.message =
-      "批量改价完成：成功 " + successCount(task) + " 条" + (failedCount(task) ? "，失败 " + failedCount(task) + " 条" : "") + "。";
-    task.updatedAt = Date.now();
-    writeTask(task);
+    const matched = await waitForValue(() => {
+      const columns = findColumns();
+      const plan = visiblePlans().find((entry) => entry.id === String(row.id));
+      if (!columns || !plan) return null;
+      const cell = rowCells(plan.row)[columns.bid];
+      if (!cell) return null;
+      const value = core.parseNumber(readBidCellValue(cell));
+      return value !== null && Math.round(value * 100) / 100 === row.newBid ? true : null;
+    }, 8000, 150);
+    if (!matched) return { ok: false, reason: "点确定后列表出价没有变成 " + row.newBid.toFixed(2) + " 元" };
+    return { ok: true };
+  }
+
+  async function applyOne(row) {
+    if (!(await revealPlan(row.id))) return { ok: false, reason: "列表里找不到这条计划" };
+    await sleep(150);
+    const columns = findColumns();
+    if (!columns) return { ok: false, reason: "找不到出价/有效看播成本列" };
+    const plan = visiblePlans().find((entry) => entry.id === String(row.id));
+    if (!plan) return { ok: false, reason: "列表里找不到这条计划" };
+    const cell = rowCells(plan.row)[columns.bid];
+    if (!cell) return { ok: false, reason: "找不到出价单元格" };
+    const control = cell.querySelector(".oc-promotion-bid") || cell;
+    hoverElement(control);
+    const iconWrap = await waitForValue(
+      () => control.querySelector(".oc-promotion-bid-header--icon"),
+      2500,
+      100
+    );
+    if (!iconWrap) return { ok: false, reason: "鼠标移到出价上后没有出现铅笔编辑图标" };
+    const icon = iconWrap.querySelector("iconpark-icon") || iconWrap;
+    clickElement(icon);
+    let popover = await waitForValue(findBidPopover, 2500, 100);
+    if (!popover) {
+      clickElement(iconWrap);
+      popover = await waitForValue(findBidPopover, 2000, 100);
+    }
+    if (!popover) return { ok: false, reason: "点了铅笔后没有弹出改价框" };
+    return await fillBidPopover(popover, row);
   }
 
   async function applyChanges() {
@@ -675,29 +564,44 @@
       " 条计划的出价（最低 0.10 元）？\n\n" +
       preview +
       (targets.length > 8 ? "\n… 其余 " + (targets.length - 8) + " 条" : "") +
-      "\n\n将逐条打开编辑页修改并保存，完成后自动回到计划列表。";
+      "\n\n将在列表里逐条点出价旁的铅笔，输入新出价并点确定。";
     if (typeof window.confirm === "function" && !window.confirm(message)) return;
 
-    const url = new URL(location.href);
-    const task = {
-      active: true,
-      step: "edit",
-      index: 0,
-      targets: targets.map((row) => ({ id: row.id, name: row.name, newBid: row.newBid })),
-      results: [],
-      listUrl: location.href,
-      aavid: url.searchParams.get("aavid") || "",
-      updatedAt: Date.now(),
-    };
-    writeTask(task);
     running = true;
     setBusy(true);
     setBidError("");
-    hint("正在打开编辑页改价 1/" + task.targets.length + "…");
-    await sleep(200);
-    location.href = editUrlFor(task, task.targets[0].id);
+    let success = 0;
+    let failed = 0;
+    try {
+      for (let i = 0; i < targets.length; i += 1) {
+        const row = targets[i];
+        hint("正在改价 " + (i + 1) + "/" + targets.length + "：" + row.name + " → " + row.newBid.toFixed(2) + " 元");
+        showBanner(
+          "批量改价 " + (i + 1) + "/" + targets.length + "：" + row.name + " → " + row.newBid.toFixed(2) + " 元"
+        );
+        const result = await applyOne(row);
+        row.result = result.ok ? "success" : "fail";
+        row.note = result.ok ? "" : result.reason || "改价失败";
+        if (result.ok) {
+          success += 1;
+          row.current = row.newBid.toFixed(2);
+        } else {
+          failed += 1;
+        }
+        renderRows();
+        await sleep(200);
+      }
+      const summary = "批量改价完成：成功 " + success + " 条，失败 " + failed + " 条。";
+      hint(summary + (failed ? "失败的看表格里的说明。" : ""));
+      showBanner(summary + (failed ? "失败的看表格里的说明。" : ""));
+    } catch (error) {
+      setBidError("改价中断：" + (error && error.message ? error.message : String(error)));
+      showBanner("批量改价中断，请看面板里的错误说明。");
+    } finally {
+      running = false;
+      setBusy(false);
+    }
   }
-
   function ensurePanel() {
     let panel = getPanel();
     if (panel) return panel;
@@ -764,18 +668,6 @@
     button.style.display = hideLaunchButtons ? "none" : "";
   }
 
-  async function tick() {
-    ensureLaunch();
-    if (taskBusy) return;
-    taskBusy = true;
-    try {
-      if (isListPage()) await handleListTask();
-      else if (isEditPage()) await handleEditTask();
-    } finally {
-      taskBusy = false;
-    }
-  }
-
   document.addEventListener(
     "click",
     (event) => {
@@ -804,8 +696,6 @@
     ensureLaunch();
   }
 
-  tick().catch(() => {});
-  setInterval(() => {
-    tick().catch(() => {});
-  }, 1000);
+  ensureLaunch();
+  setInterval(ensureLaunch, 1000);
 })();
