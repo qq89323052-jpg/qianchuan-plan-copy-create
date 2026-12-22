@@ -1,0 +1,59 @@
+#qc-plan-bid-launch {
+  position: fixed;
+  right: 520px;
+  bottom: 88px;
+  z-index: 2147483000;
+  border: 0;
+  border-radius: 18px;
+  padding: 8px 14px;
+  background: #1768c4;
+  color: #fff;
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+#qc-plan-bid-panel {
+  position: fixed;
+  right: 24px;
+  bottom: 132px;
+  z-index: 2147483000;
+  width: 430px;
+  max-height: 78vh;
+  overflow: auto;
+  box-sizing: border-box;
+  background: #fff;
+  color: #1f2329;
+  border: 1px solid #d9e2e3;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  padding: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#qc-plan-bid-panel [hidden] { display: none !important; }
+#qc-plan-bid-panel h2 { margin: 0 0 8px; font-size: 15px; }
+#qc-plan-bid-panel .qc-bid-desc { color: #4b5563; font-size: 12px; margin-bottom: 10px; }
+#qc-plan-bid-panel label { display: block; margin: 8px 0 4px; }
+#qc-plan-bid-panel input[type="number"] {
+  width: 90px;
+  border: 1px solid #c9d4d6;
+  border-radius: 6px;
+  padding: 4px 6px;
+  font: inherit;
+}
+#qc-plan-bid-panel .qc-bid-hint { color: #4b5563; font-size: 12px; margin: 6px 0; white-space: pre-wrap; }
+#qc-plan-bid-panel .qc-bid-table-wrap { max-height: 260px; overflow: auto; margin-top: 8px; border: 1px solid #e3eaeb; border-radius: 6px; }
+#qc-plan-bid-panel table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#qc-plan-bid-panel th, #qc-plan-bid-panel td { padding: 5px 6px; border-bottom: 1px solid #edf1f2; text-align: left; vertical-align: top; }
+#qc-plan-bid-panel th { position: sticky; top: 0; background: #f4f8f9; white-space: nowrap; }
+#qc-plan-bid-panel .qc-bid-ok { color: #0a7c43; }
+#qc-plan-bid-panel .qc-bid-skip { color: #9a6700; }
+#qc-plan-bid-panel .qc-bid-fail { color: #b42318; }
+#qc-plan-bid-panel .qc-bid-error { color: #b42318; white-space: pre-wrap; margin-top: 8px; }
+#qc-plan-bid-panel .qc-bid-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+#qc-plan-bid-panel button { border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; background: #eef3f3; color: #1f2329; }
+#qc-plan-bid-panel button:disabled { opacity: 0.55; cursor: default; }
+#qc-plan-bid-panel .qc-bid-primary { background: #1768c4; color: #fff; }
