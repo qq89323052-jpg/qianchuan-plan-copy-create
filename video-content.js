@@ -855,8 +855,9 @@
       }
       const cleared = await waitFor(() => {
         if (creativeCards().length) return false;
-        if (findClearButton()) return false;
-        return true;
+        // v1.4.4：清空后「已添加: 0/10」和一键清空文字仍然留在页面上（变灰），
+        // 不能用“一键清空按钮消失”判断清空完成，要看已添加数量为 0。
+        return pageVideoCount() === 0;
       }, 10000, 100);
       if (!cleared) {
         await stopById(jobId, "点了「一键清空」后原视频没有清掉，已停止，没有保存。");
