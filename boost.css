@@ -1,0 +1,75 @@
+#qc-plan-boost-launch {
+  position: fixed;
+  right: 24px;
+  bottom: 88px;
+  z-index: 2147483000;
+  border: 0;
+  border-radius: 18px;
+  padding: 8px 14px;
+  background: #0f8a5f;
+  color: #fff;
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+#qc-plan-boost-panel {
+  position: fixed;
+  right: 24px;
+  bottom: 132px;
+  z-index: 2147483000;
+  width: 390px;
+  max-height: 82vh;
+  overflow: auto;
+  box-sizing: border-box;
+  background: #fff;
+  color: #1f2329;
+  border: 1px solid #d9e2e3;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  padding: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#qc-plan-boost-panel [hidden] { display: none !important; }
+#qc-plan-boost-panel h2 { margin: 0 0 8px; font-size: 15px; }
+#qc-plan-boost-panel .qc-boost-desc { color: #4b5563; font-size: 12px; margin-bottom: 8px; }
+#qc-plan-boost-panel label { display: block; margin: 8px 0 4px; }
+#qc-plan-boost-panel input[type="number"],
+#qc-plan-boost-panel select,
+#qc-plan-boost-panel textarea {
+  box-sizing: border-box;
+  border: 1px solid #c9d4d6;
+  border-radius: 6px;
+  padding: 5px 7px;
+  font: inherit;
+}
+#qc-plan-boost-panel input[type="number"] { width: 120px; }
+#qc-plan-boost-panel select { width: 100%; }
+#qc-plan-boost-panel textarea { width: 100%; min-height: 84px; resize: vertical; }
+#qc-plan-boost-panel .qc-boost-check { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+#qc-plan-boost-panel .qc-boost-hint { white-space: pre-wrap; color: #4b5563; font-size: 12px; margin-top: 8px; }
+#qc-plan-boost-panel .qc-boost-error { white-space: pre-wrap; color: #b42318; margin-top: 8px; }
+#qc-plan-boost-panel .qc-boost-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+#qc-plan-boost-panel button { border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; background: #eef3f3; color: #1f2329; }
+#qc-plan-boost-panel button:disabled { opacity: 0.55; cursor: default; }
+#qc-plan-boost-panel .qc-boost-primary { background: #0f8a5f; color: #fff; }
+
+#qc-plan-boost-banner {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483001;
+  max-width: 80vw;
+  padding: 9px 16px;
+  border-radius: 8px;
+  background: #0f8a5f;
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+}
